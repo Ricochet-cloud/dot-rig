@@ -199,7 +199,7 @@ const ROLE_ENUM = Object.keys(R.ROLES);
 const server = new McpServer({ name: 'dot-rig', version: '2.1.0' }, {
   instructions:
     '픽셀 펫/캐릭터 그림을 부위로 나눠 뼈대로 잇고, 대기·걷기·신남·잠·먹기·쓰다듬기 동작 시트를 굽는 도구.\n' +
-    '작업 순서: dotrig_import(그림 → 리그, 자동 나누기) → dotrig_view(좌표 격자 그림 보기) → dotrig_assign(사각형 범위·색·씨앗 칠하기로 부위 고치기, 필요하면 여러 번) → ' +
+    '작업 순서: dotrig_import(그림 → 리그, 자동 나누기 / 진화 단계가 한 장에 나란히 있으면 dotrig_import_sheet) → dotrig_view(좌표 격자 그림 보기) → dotrig_assign(사각형 범위·색·씨앗 칠하기로 부위 고치기, 필요하면 여러 번) → ' +
     'dotrig_preview로 동작 확인 → dotrig_bake로 시트·JSON·GIF 저장.\n' +
     '부위 나누기 요령: 몸통에서 움직일 부분(머리, 팔 위/아래, 다리 위/아래, 꼬리, 귀, 날개·리본·망토 끝)을 떼어 내고, 등 뒤 장식(검 등)은 extra 역할로 몸통 자식·낮은 z. ' +
     '다리는 부모 없이(뿌리) 두면 걸을 때 발이 땅에 붙어 있음. 어깨 장식처럼 큰 덩어리는 몸통에 두는 게 덜 깨짐. ' +
@@ -232,6 +232,34 @@ server.registerTool('dotrig_import', {
   return { content: [text(`${how} → ${out.w}×${out.h}px. 저장: ${rigPath(a.name)}\n\n${summary(rig)}\n\n왼쪽은 원본, 오른쪽은 부위 색. 위·왼쪽 숫자는 10칸마다의 좌표.`), imageContent(viewImage(rig, 'both'))] };
 });
 
+server.registerTool('dotrig_import_sheet', {
+  title: '여러 마리 한 장 가져오기',
+  description: '진화 단계처럼 여러 마리가 가로로 나란히 그려진 그림 한 장을 마리별 리그(<name>_1, <name>_2 …, 왼쪽부터)로 만듦. 마리마다 도트 격자를 따로 찾되 공통 도트 크기에 맞춰서 크기 비율을 유지. 마리별 좌표 격자 그림을 돌려줌.',
+  inputSchema: {
+    image: z.string().describe('그림 파일 절대 경로'),
+    name: z.string().describe('기본 이름. 결과는 이름_1, 이름_2 …'),
+    count: z.number().int().min(1).max(8).optional().describe('마리 수 (기본 3)'),
+    templates: z.array(z.enum(Object.keys(R.TEMPLATES))).optional().describe('마리별 템플릿 (왼쪽부터). 하나만 주면 전부 같은 템플릿. 기본 free'),
+    facing: z.enum(['right', 'left']).optional(),
+    cuts: z.array(z.number().int()).optional().describe('마리끼리 붙어 있을 때 원본 그림 기준 가로 자를 위치(px)'),
+    removeBackground: z.boolean().optional()
+  }
+}, async a => {
+  const img = readImage(a.image), n = a.count || 3;
+  const pieces = R.prepareSheet(img.data, img.w, img.h, { count: a.cuts ? undefined : n, cuts: a.cuts, removeBackground: a.removeBackground });
+  const tpls = a.templates && a.templates.length ? a.templates : ['free'];
+  const content = [], lines = [];
+  pieces.forEach((q, i) => {
+    const nm = `${a.name}_${i + 1}`, rig = R.createRig(q.w, q.h, q.px);
+    R.autoSplit(rig, tpls[Math.min(i, tpls.length - 1)], { facing: a.facing === 'left' ? -1 : 1 });
+    rig.name = nm; saveRig(nm, rig);
+    lines.push(`${nm}: ${q.w - 4}×${q.h - 4}px · ${q.how}`);
+    content.push(text(summary(rig)), imageContent(viewImage(rig, 'both', 560)));
+  });
+  fs.copyFileSync(a.image, path.join(petDir(`${a.name}_1`), safeName(a.name) + '-sheet-source' + path.extname(a.image).toLowerCase()));
+  return { content: [text(`${pieces.length}마리로 나눴어요 (왼쪽부터):\n${lines.join('\n')}\n\n같은 칸 크기로 구우려면 dotrig_bake의 cell을 가장 큰 마리에 맞춰 모두 같게 주세요.`), ...content] };
+});
+
 server.registerTool('dotrig_view', {
   title: '리그 보기',
   description: '리그를 좌표 격자 그림과 부위 목록(색·역할·부모·범위·관절)·주요 색으로 보여 줌. 부위를 고치기 전후에 확인용.',
@@ -246,7 +274,7 @@ server.registerTool('dotrig_view', {
 });
 
 const ruleSchema = z.object({
-  part: z.string().describe('칠할 부위 이름. 없으면 새로 만듦'),
+  part: z.string().describe("칠할 부위 이름. 없으면 새로 만듦. '-'이면 조건에 맞는 픽셀을 지움(갇힌 배경 등)"),
   rect: z.array(z.number().int()).length(4).optional().describe('[x0, y0, x1, y1] 양끝 포함 사각형'),
   colors: z.array(z.string()).optional().describe("이 색들과 비슷한 픽셀만 (예: ['#41c0d1'])"),
   tolerance: z.number().int().min(0).max(200).optional().describe('색 허용 오차 (RGB 차이 합, 기본 40)'),
@@ -271,9 +299,10 @@ server.registerTool('dotrig_assign', {
 }, async a => {
   const rig = loadRig(a.name), log = [];
   for (const r of a.rules) {
-    let i = findPart(rig, r.part);
-    if (i < 0) { i = R.addPart(rig, { name: r.part, role: r.role || 'extra' }); log.push(`새 부위 "${r.part}"`); }
-    applyProps(rig, rig.parts[i], r);
+    const erase = r.part === '-';
+    let i = erase ? -1 : findPart(rig, r.part);
+    if (!erase && i < 0) { i = R.addPart(rig, { name: r.part, role: r.role || 'extra' }); log.push(`새 부위 "${r.part}"`); }
+    if (!erase) applyProps(rig, rig.parts[i], r);
     const from = r.from != null ? findPart(rig, r.from) : null;
     if (r.from != null && from < 0) throw new Error(`from 부위 "${r.from}"가 없어요`);
     const cols = (r.colors || []).map(hex), tol = r.tolerance == null ? 40 : r.tolerance;
@@ -286,9 +315,10 @@ server.registerTool('dotrig_assign', {
       if (from != null && rig.mask[k] !== from) continue;
       if (seed && !seed.has(k)) continue;
       if (cols.length && !cols.some(c => near([rig.px[p], rig.px[p + 1], rig.px[p + 2]], c, tol))) continue;
-      if (rig.mask[k] !== i) { rig.mask[k] = i; n++; }
+      if (erase) { rig.px[p + 3] = 0; rig.mask[k] = -1; n++; }
+      else if (rig.mask[k] !== i) { rig.mask[k] = i; n++; }
     }
-    log.push(`${r.part}: ${n}px`);
+    log.push(`${erase ? '지움' : r.part}: ${n}px`);
   }
   if (a.fixOutline !== false) log.push(`외곽선 정리 ${fixOutline(rig)}px`);
   R.touch(rig);

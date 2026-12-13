@@ -1,6 +1,6 @@
 {
   "name": "dot-rig-mcp",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "DOT RIG MCP 서버 — 픽셀 펫 리깅·애니메이션",
   "main": "server.js",
   "scripts": {

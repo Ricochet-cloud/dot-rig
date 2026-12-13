@@ -594,10 +594,11 @@
     for (const a of list) for (const f of a.frames) for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) if (f.data[(y * fw + x) * 4 + 3]) {
       l = Math.min(l, x - ax); r = Math.max(r, x - ax); t = Math.min(t, y - ay); btm = Math.max(btm, y - ay);
     }
-    const cax = Math.floor(cw / 2), cay = ch - fm;
-    const fits = cax + l >= 0 && cax + r < cw && cay + t >= 0 && cay + btm < ch;
+    // 발보다 아래로 내려가는 부분(낫 끝 등)이 있으면 그만큼 발을 올림
+    const fmE = Math.max(fm, btm + 1), cax = Math.floor(cw / 2), cay = ch - fmE;
+    const fits = cax + l >= 0 && cax + r < cw && cay + t >= 0;
     if (!fits) {
-      const needW = 2 * Math.max(-l, r + 1), needH = -t + Math.max(fm, btm + 1);
+      const needW = 2 * Math.max(-l, r + 1), needH = -t + fmE;
       throw new Error(`칸 ${cw}×${ch}에 안 들어가요. 움직임까지 포함해서 최소 ${needW}×${needH}이 필요해요.`);
     }
     for (const a of list) a.frames = a.frames.map(f => {
@@ -609,7 +610,7 @@
       }
       return { width: cw, height: ch, data: d };
     });
-    return { frameW: cw, frameH: ch, pad: fm, anchor: { x: cax, y: cay }, list };
+    return { frameW: cw, frameH: ch, pad: fmE, anchor: { x: cax, y: cay }, list };
   }
 
   /** 동작별로 한 줄씩 쌓은 스프라이트 시트 + 게임용 메타데이터 */
@@ -655,7 +656,8 @@
    * AI가 그린 도트풍 이미지의 실제 픽셀 격자(간격·시작점) 찾기.
    * 색 경계가 가장 규칙적으로 걸리는 간격을 고름. 못 찾으면 null.
    */
-  function detectGrid(d, w, h) {
+  function detectGrid(d, w, h, opts) {
+    opts = opts || {};
     const edges = (len, other, at) => {
       const s = new Float32Array(len);
       for (let i = 0; i < len - 1; i++) {
@@ -672,7 +674,7 @@
       let mean = 0; for (let i = 0; i < len; i++) mean += s[i]; mean /= len;
       if (!mean) return null;
       // 간격마다 가장 잘 맞는 시작점의 점수
-      const pMin = Math.max(2, len / 220), pMax = Math.min(48, len / 12), list = [];
+      const pMin = opts.range ? opts.range[0] : Math.max(2.5, Math.min(w, h) / 220), pMax = opts.range ? opts.range[1] : Math.min(48, Math.min(w, h) / 12), list = [];
       for (let p = pMin; p <= pMax; p += 0.02) {
         let b = { score: 0, p, ph: 0 };
         for (let ph = 0; ph < p; ph += 0.25) {
@@ -688,7 +690,7 @@
       const near = (q, r) => { let m = 0; for (const b of list) if (Math.abs(b.p - q) <= r && b.score > m) m = b.score; return m; };
       let best = null;
       for (const b of list) {
-        if (b.score < 1.55 || b.score < near(b.p, 0.3)) continue;
+        if (b.score < (opts.range ? 1.2 : 1.55) || b.score < near(b.p, 0.3)) continue;
         if (!best || b.score / b.p > best.score / best.p) best = b;
       }
       return best;
@@ -838,6 +840,86 @@
     return { w: out.w, h: out.h, px: out.px, how };
   }
 
+  /**
+   * 한 장에 여러 마리(예: 진화 3단계)가 가로로 놓인 그림을 나눔.
+   * 빈 세로줄로 덩어리를 찾고, 좁은 틈(gap 칸 미만)은 같은 몬스터로 묶음(낫·검 같은 떨어진 장식).
+   * count를 주면 가장 좁은 틈부터 합쳐 그 수로 맞춤. cuts(가로 좌표들)를 주면 그 위치에서 자름.
+   * 결과: [{ x0, x1, w, h, px }] 왼쪽부터 — 같은 도트 격자라 크기 비율이 그대로 유지됨.
+   */
+  function splitSheet(px, w, h, opts) {
+    opts = opts || {};
+    const colHas = x => { for (let y = 0; y < h; y++) if (px[(y * w + x) * 4 + 3] > 16) return true; return false; };
+    let ranges = [];
+    if (opts.cuts && opts.cuts.length) {
+      const c = [0, ...opts.cuts.slice().sort((a, b) => a - b), w];
+      for (let i = 0; i < c.length - 1; i++) ranges.push([c[i], c[i + 1] - 1]);
+    } else {
+      let s = -1;
+      for (let x = 0; x <= w; x++) {
+        const has = x < w && colHas(x);
+        if (has && s < 0) s = x;
+        if (!has && s >= 0) { ranges.push([s, x - 1]); s = -1; }
+      }
+      const gapMin = opts.gap == null ? Math.max(3, Math.round(w / 60)) : opts.gap;
+      for (let i = 0; i < ranges.length - 1;) {
+        if (ranges[i + 1][0] - ranges[i][1] - 1 < gapMin) { ranges[i][1] = ranges[i + 1][1]; ranges.splice(i + 1, 1); } else i++;
+      }
+      // 아주 작은 부스러기(점 몇 개)는 가까운 쪽에 붙임
+      const area = r => { let n = 0; for (let x = r[0]; x <= r[1]; x++) for (let y = 0; y < h; y++) if (px[(y * w + x) * 4 + 3] > 16) n++; return n; };
+      for (let i = 0; i < ranges.length && ranges.length > 1;) {
+        if (area(ranges[i]) < 12) { const j = i === 0 ? 1 : i - 1; ranges[j] = [Math.min(ranges[i][0], ranges[j][0]), Math.max(ranges[i][1], ranges[j][1])]; ranges.splice(i, 1); } else i++;
+      }
+      if (opts.count) {
+        while (ranges.length > opts.count) {
+          let k = 0, best = 1e9;
+          for (let i = 0; i < ranges.length - 1; i++) { const g = ranges[i + 1][0] - ranges[i][1]; if (g < best) { best = g; k = i; } }
+          ranges[k][1] = ranges[k + 1][1]; ranges.splice(k + 1, 1);
+        }
+        if (ranges.length < opts.count) throw new Error(`몬스터를 ${ranges.length}마리밖에 못 찾았어요 (${opts.count}마리 필요). 서로 붙어 있으면 cuts로 자를 위치를 알려 주세요.`);
+      }
+    }
+    return ranges.map(([x0, x1]) => {
+      const W = x1 - x0 + 1, out = new Uint8ClampedArray(W * h * 4);
+      for (let y = 0; y < h; y++) for (let x = x0; x <= x1; x++) {
+        const s = (y * w + x) * 4, t = (y * W + x - x0) * 4;
+        out[t] = px[s]; out[t + 1] = px[s + 1]; out[t + 2] = px[s + 2]; out[t + 3] = px[s + 3];
+      }
+      const tr = trim(out, W, h, 2);
+      // 바닥선 정보: 원래 그림에서 발(맨 아래 픽셀) 높이
+      let bottom = -1; for (let y = h - 1; y >= 0 && bottom < 0; y--) for (let x = 0; x < W; x++) if (out[(y * W + x) * 4 + 3] > 16) { bottom = y; break; }
+      return { x0, x1, bottom, w: tr.w, h: tr.h, px: tr.px };
+    });
+  }
+
+  /**
+   * 여러 마리가 그려진 그림 한 장 → 마리별 도트 픽셀.
+   * AI 그림은 마리마다 도트 크기가 조금씩 다르게(또는 2배로) 잡히므로,
+   * 가장 작은 도트 크기를 공통 기준으로 삼고 마리마다 그 근처에서 격자를 다시 찾음 → 진화 단계 크기 비율이 유지됨.
+   */
+  function prepareSheet(d, w, h, opts) {
+    opts = opts || {};
+    const raw = new Uint8ClampedArray(d);
+    if (opts.removeBackground !== false) removeBackground(raw, w, h, 40);
+    const pieces = splitSheet(raw, w, h, { count: opts.count, cuts: opts.cuts, gap: opts.gap == null ? Math.max(12, Math.round(w / 100)) : opts.gap });
+    const grids = pieces.map(q => detectGrid(q.px, q.w, q.h));
+    const pitches = grids.filter(Boolean).map(g => (g.px + g.py) / 2);
+    let how;
+    if (!pitches.length) {
+      // 격자를 못 찾으면 가장 큰 마리를 64px로 맞추는 같은 비율로 모두 축소
+      const k = 64 / Math.max(...pieces.map(q => q.h));
+      how = '도트 칸을 못 찾아서 같은 비율로 줄였어요';
+      return pieces.map(q => { const W = Math.max(1, Math.round(q.w * k)), H = Math.max(1, Math.round(q.h * k)), px = downsample(q.px, q.w, q.h, W, H); quantize(px, 36); const t = trim(px, W, H, 2); return { w: t.w, h: t.h, px: t.px, how }; });
+    }
+    const P = opts.pitch || Math.min(...pitches);
+    return pieces.map((q, i) => {
+      const g = detectGrid(q.px, q.w, q.h, { range: [P * 0.85, P * 1.15] }) || { px: P, py: P, ox: 0, oy: 0 };
+      const r = gridDownsample(q.px, q.w, q.h, g);
+      quantize(r.px, opts.colorTolerance == null ? 36 : opts.colorTolerance);
+      const t = trim(r.px, r.w, r.h, 2);
+      return { w: t.w, h: t.h, px: t.px, how: `${i + 1}번: 도트 한 칸 약 ${g.px.toFixed(1)}px (공통 기준 ${P.toFixed(1)}px)` };
+    });
+  }
+
   /* ---------- 저장 / 불러오기 ---------- */
   const toB64 = bytes => {
     if (typeof Buffer !== 'undefined') return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
@@ -868,6 +950,6 @@
     version: '2.0.0', ROLES, COLORS, TEMPLATES, ACTIONS,
     createRig, addPart, removePart, touch, bboxes, contentBox, defaultPivot, refreshPivots, autoSplit,
     poseAt, renderPose, fillHoles, bake, bakeAll, sheet,
-    detectScale, detectGrid, gridDownsample, downsample, removeBackground, trim, quantize, prepareImage, serialize, deserialize
+    detectScale, detectGrid, gridDownsample, downsample, removeBackground, trim, quantize, prepareImage, splitSheet, prepareSheet, serialize, deserialize
   };
 });
