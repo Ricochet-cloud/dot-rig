@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>도트 리그</title>
-<meta name="claude:search" content="픽셀 캐릭터 도안을 올리면 머리·몸통·팔·다리로 나누고 관절을 찍어 걷기, 대기, 점프, 손 흔들기 애니메이션을 자동으로 만들어 주는 웹 툴. 부위를 색으로 칠해 고치고, 미리보기를 보고, 스프라이트 시트 PNG로 저장한다. 2D 스프라이트 리깅, 도트 애니메이터.">
+<meta name="claude:search" content="픽셀 펫·캐릭터 도안을 올리면 부위를 나누고 뼈대를 연결해 대기, 걷기, 신남, 잠, 먹기, 쓰다듬기 반응 애니메이션을 자동으로 굽는 웹 툴. 네발 동물, 새, 슬라임, 사람형 템플릿과 자유 부위 추가, RotSprite 회전, 스프라이트 시트와 JSON 내보내기. 2D 스프라이트 리깅, 도트 애니메이터.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Noto+Sans+KR:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -17,7 +17,8 @@ button{min-height:44px;padding:0 14px;border:1px solid var(--line);background:va
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 button.go{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
-select{min-height:44px;font-size:16px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+button.del{color:#d93636}
+select,input[type=text]{min-height:44px;font-size:16px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 canvas{image-rendering:pixelated;display:block}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -26,293 +27,289 @@ canvas{image-rendering:pixelated;display:block}
 
 <style>
 header{max-width:1240px;margin:0 auto;padding:22px 16px 6px;display:flex;flex-wrap:wrap;align-items:end;gap:6px 18px}
-header h1{font:700 40px/1.05 Silkscreen,monospace;margin:0;letter-spacing:.02em}
+header h1{font:700 40px/1.05 Silkscreen,monospace;margin:0}
 header h1 b{color:var(--acc)}
-header p{margin:0 0 4px;color:var(--mute);max-width:60ch}
+header h1 small{font-size:16px;color:var(--mute);margin-left:6px}
+header p{margin:0 0 4px;color:var(--mute);max-width:62ch}
 </style>
 <header>
-  <h1>DOT <b>RIG</b></h1>
-  <p>도안을 올리면 부위를 자동으로 나눠요. 색칠로 고치고, 관절을 찍고, 동작을 골라 시트로 저장하세요.</p>
+  <h1>DOT <b>RIG</b><small>v2</small></h1>
+  <p>펫 도안을 올리고 부위를 나눠 뼈대로 이으면, 대기·걷기·신남·잠·먹기·쓰다듬기 동작을 한 번에 구워 줘요.</p>
 </header>
 
 <style>
-main{max-width:1240px;margin:0 auto;padding:12px 16px 40px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px}
-@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}}
+main{max-width:1240px;margin:0 auto;padding:12px 16px 40px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
 .card{background:var(--panel);border-radius:16px;padding:14px}
-.card h2{font-size:17px;margin:0 0 10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card+.card{margin-top:18px}
+.card h2{font-size:17px;margin:0 0 10px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px}
 .card h2 small{font-weight:400;color:var(--mute);font-size:13px}
-.stage{background:var(--stage);border-radius:12px;display:grid;place-items:center;padding:14px;min-height:260px}
+.stage{background:var(--stage);border-radius:12px;display:grid;place-items:center;padding:14px;min-height:240px}
 #ed{touch-action:none;cursor:crosshair}
 .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
-.parts button{display:flex;align-items:center;gap:7px}
-.parts i{width:14px;height:14px;border-radius:4px;display:inline-block}
-.hint{font-size:13px;color:var(--mute);margin:8px 0 0}
+.row.top{margin-top:0}
 label.chk{display:flex;gap:6px;align-items:center;font-size:14px;min-height:44px}
 label.chk input{width:20px;height:20px}
 .file{position:relative;overflow:hidden}
 .file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.hint{font-size:13px;color:var(--mute);margin:8px 0 0}
+.chips button{display:flex;align-items:center;gap:7px;padding:0 12px}
+.chips i{width:14px;height:14px;border-radius:4px;display:inline-block;flex:none}
+.detail{margin-top:10px;border-top:1px solid var(--line);padding-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.detail label{display:grid;gap:2px;font-size:13px;color:var(--mute)}
+.detail label>*{color:var(--ink)}
+.zbox{display:flex;gap:6px;align-items:center}
+.zbox span{min-width:2em;text-align:center;font-weight:600;color:var(--ink)}
+.zbox button{padding:0;width:44px}
 </style>
 <main>
+<div>
 <section class="card">
-  <h2>1. 부위 나누기 <small id="size"></small></h2>
-  <div class="stage"><canvas id="ed"></canvas></div>
-  <div class="row">
-    <button class="file go">도안 올리기 (PNG)<input type="file" id="file" accept="image/png,image/gif,image/webp"></button>
-    <button id="auto">자동 나누기</button>
-    <button id="undo">되돌리기</button>
-    <button id="sample">샘플</button>
+  <h2>1. 도안과 부위 <small id="size"></small></h2>
+  <div class="row top">
+    <select id="sample" aria-label="샘플"></select>
+    <button class="file go">도안 올리기<input type="file" id="file" accept="image/png,image/webp,image/gif,image/jpeg"></button>
+    <select id="target" aria-label="불러올 크기"><option value="0">크기 자동</option><option>32</option><option>48</option><option selected>64</option><option>96</option><option>128</option></select>
+    <label class="chk"><input type="checkbox" id="bg" checked>배경 지우기</label>
   </div>
+  <div class="row">
+    <select id="tpl" aria-label="템플릿"></select>
+    <select id="facing" aria-label="보는 방향"><option value="1">오른쪽 보기</option><option value="-1">왼쪽 보기</option></select>
+    <button id="auto">자동 나누기</button>
+  </div>
+  <div class="stage" style="margin-top:10px"><canvas id="ed"></canvas></div>
   <div class="row" id="tools">
     <button data-t="paint" class="on">칠하기</button>
+    <button data-t="fill">같은 색 채우기</button>
     <button data-t="pivot">관절 찍기</button>
-    <select id="brush" aria-label="붓 크기"><option value="1">붓 1px</option><option value="2">붓 2px</option><option value="3">붓 3px</option></select>
-    <label class="chk"><input type="checkbox" id="ov" checked>부위 색 보기</label>
+    <select id="brush" aria-label="붓 크기"><option value="1">붓 1</option><option value="2">붓 2</option><option value="3">붓 3</option><option value="5">붓 5</option></select>
+    <label class="chk"><input type="checkbox" id="ov" checked>부위 색</label>
+    <button id="undo">되돌리기</button>
   </div>
-  <div class="row parts" id="parts"></div>
-  <p class="hint" id="hint">부위를 고른 뒤 픽셀을 칠하면 그 부위로 바뀌어요. 관절은 부위가 회전할 때 중심이 되는 점이에요(어깨, 골반).</p>
+  <div class="row chips" id="chips"></div>
+  <div class="detail" id="detail"></div>
+  <p class="hint" id="hint">부위를 고르고 칠하면 그 부위로 바뀌어요. 역할을 붙이면 동작이 자동으로 맞춰지고, 부모가 움직이면 자식도 같이 움직여요.</p>
 </section>
+</div>
 
 <style>
 #pv{margin:auto}
 .strip{display:flex;gap:6px;overflow-x:auto;margin-top:10px;padding-bottom:4px}
-.strip canvas{background:var(--stage);border-radius:6px;flex:none}
-.ctl{display:grid;grid-template-columns:auto minmax(0,1fr) 3.5em;gap:6px 10px;align-items:center;margin-top:10px;font-size:14px}
+.strip canvas{background:var(--stage);border-radius:6px;flex:none;cursor:pointer}
+.ctl{display:grid;grid-template-columns:auto minmax(0,1fr) 3.5em;gap:2px 10px;align-items:center;margin-top:8px;font-size:14px}
 .ctl input[type=range]{width:100%;height:44px;accent-color:var(--acc)}
-.out{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
-.out img{max-width:100%;image-rendering:pixelated;background:repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/16px 16px;border-radius:6px;display:block}
-pre{background:var(--stage);color:#e9e6f0;padding:10px;border-radius:8px;font-size:13px;overflow-x:auto;margin:8px 0 0}
+#sheet img{max-width:100%;image-rendering:pixelated;background:repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/16px 16px;border-radius:6px;display:block;margin-top:10px}
+pre{background:var(--stage);color:#e9e6f0;padding:10px;border-radius:8px;font-size:12px;overflow-x:auto;margin:10px 0 0;max-height:220px}
 </style>
+<div>
 <section class="card">
   <h2>2. 동작 미리보기 <small id="fcount"></small></h2>
   <div class="stage"><canvas id="pv"></canvas></div>
   <div class="row">
     <select id="anim" aria-label="동작"></select>
+    <select id="rot" aria-label="회전 방식"><option value="clean">회전: 깨끗하게 (RotSprite)</option><option value="nearest">회전: 단순</option></select>
     <button id="play">일시정지</button>
   </div>
   <div class="ctl">
     <span>속도</span><input type="range" id="spd" min="0.4" max="2.5" step="0.1" value="1"><span id="spdv">1.0×</span>
-    <span>움직임 크기</span><input type="range" id="amp" min="1" max="4" step="1" value="1"><span id="ampv">1px</span>
+    <span>움직임 크기</span><input type="range" id="amp" min="1" max="3" step="1" value="1"><span id="ampv">×1</span>
   </div>
   <div class="strip" id="strip"></div>
-
-  <div class="out">
-    <h2>3. 스프라이트 시트 <small>이미지를 길게 누르거나 우클릭해서 저장</small></h2>
-    <div class="row" style="margin-top:0">
-      <select id="scale" aria-label="배율"><option value="1">1배</option><option value="2">2배</option><option value="4" selected>4배</option><option value="8">8배</option></select>
-      <button id="mk" class="go">시트 만들기</button>
-      <button id="cp">정보 복사</button>
-    </div>
-    <div id="sheet" style="margin-top:10px"></div>
-    <pre id="meta"></pre>
-  </div>
 </section>
+
+<section class="card">
+  <h2>3. 내보내기 <small>동작마다 한 줄씩 쌓인 시트</small></h2>
+  <div class="row top">
+    <select id="scale" aria-label="배율"><option value="1">1배</option><option value="2">2배</option><option value="4" selected>4배</option></select>
+    <button id="mk" class="go">시트 굽기</button>
+    <button id="savePng">PNG 저장</button>
+    <button id="saveJson">JSON 저장</button>
+  </div>
+  <div class="row">
+    <button id="saveRig">리그 저장</button>
+    <button class="file">리그 불러오기<input type="file" id="loadRig" accept=".json,application/json"></button>
+  </div>
+  <div id="sheet"></div>
+  <pre id="meta">시트를 구우면 게임에서 쓸 정보(프레임 크기, 동작별 줄 번호, 프레임 시간)가 여기에 나와요.</pre>
+</section>
+</div>
 </main>
 
+<script src="engine/dotrig.js"></script>
+<script src="engine/samples.js"></script>
 <script>
 {
-const PARTS=[{k:'B',n:'몸통',c:'#ffb000'},{k:'H',n:'머리',c:'#ff4f6d'},{k:'AL',n:'왼팔',c:'#2fb5ff'},{k:'AR',n:'오른팔',c:'#7a6bff'},{k:'LL',n:'왼다리',c:'#22c48a'},{k:'LR',n:'오른다리',c:'#e070ff'}];
-const KI=Object.fromEntries(PARTS.map((p,i)=>[p.k,i]));
-const ORDER=['LL','LR','B','H','AL','AR'];
-const UPPER=new Set(['H','AL','AR']);
-const PAD=7;
-const ANIMS={
-  idle:{n:'대기 (숨쉬기)',ms:200,f:[{},{},{B:{y:1}},{B:{y:1}}]},
-  walk:{n:'걷기 · 정면 (픽셀 이동)',ms:150,f:[{LL:{y:-1},AR:{y:1}},{B:{y:1}},{LR:{y:-1},AL:{y:1}},{B:{y:1}}]},
-  side:{n:'걷기 · 다리 회전',ms:140,f:[{LL:{r:22},LR:{r:-22},AL:{r:-18},AR:{r:18}},{B:{y:1}},{LL:{r:-22},LR:{r:22},AL:{r:18},AR:{r:-18}},{B:{y:1}}]},
-  jump:{n:'점프',ms:110,f:[{B:{y:2}},{G:{y:-2},AL:{r:30},AR:{r:-30}},{G:{y:-5},AL:{r:50},AR:{r:-50},LL:{r:12},LR:{r:-12}},{G:{y:-5},AL:{r:50},AR:{r:-50},LL:{r:12},LR:{r:-12}},{G:{y:-2},AL:{r:20},AR:{r:-20}},{B:{y:2}}]},
-  wave:{n:'손 흔들기',ms:160,f:[{AR:{r:-150}},{AR:{r:-172}},{AR:{r:-150}},{AR:{r:-128}}]}
-};
-const SAMPLE=["....hhhhhhhh....","...hhhhhhhhhh...","...hssssssssh...","...hssssssssh...","...hskssssksh...","...hssssssssh...","....sssmmsss....",".....ssssss.....","......ssss......","...bbbbbbbbbb...","..bbbbbbbbbbbb..","..bb.bbbbbb.bb..","..bb.bbbbbb.bb..","..bb.bbbbbb.bb..","..ss.bbbbbb.ss..","..ss.pppppp.ss..",".....pppppp.....",".....pppppp.....",".....pp..pp.....",".....pp..pp.....",".....pp..pp.....",".....pp..pp.....","....fff..fff....","....fff..fff...."];
-const PAL={h:'#5a3a2e',s:'#f2c39b',k:'#2b2140',m:'#c8606a',b:'#4d7cc7',p:'#3b3b58',f:'#1f1d26'};
-
-let W=0,H=0,px=null,part=null,piv={},bbox=[],hist=[];
-let tool='paint',cur=1,playing=true,fi=0,timer=null,frames=[];
-const $=id=>document.getElementById(id);
+const R=DotRig,$=id=>document.getElementById(id);
 const ed=$('ed'),ex=ed.getContext('2d'),pv=$('pv'),pc=pv.getContext('2d');
+let rig=null,sel=0,tool='paint',hist=[],baked=null,fi=0,playing=true,timer=0,lastImg=null,sheetOut=null;
 
-const op=(x,y)=>px[(y*W+x)*4+3]>16;
-
-function loadSample(){
-  H=SAMPLE.length;W=SAMPLE[0].length;px=new Uint8ClampedArray(W*H*4);
-  SAMPLE.forEach((r,y)=>[...r].forEach((ch,x)=>{
-    if(!PAL[ch])return;const v=parseInt(PAL[ch].slice(1),16),i=(y*W+x)*4;
-    px[i]=v>>16;px[i+1]=v>>8&255;px[i+2]=v&255;px[i+3]=255;
-  }));
-  autoSplit();
-}
-
-function runs(y,x0,x1){const out=[];let s=-1;for(let x=x0;x<=x1+1;x++){const o=x<=x1&&op(x,y);if(o&&s<0)s=x;if(!o&&s>=0){out.push({s,e:x-1});s=-1}}return out}
-const med=a=>a.sort((p,q)=>p-q)[a.length>>1];
-
-function autoSplit(){
-  part=new Int8Array(W*H).fill(-1);
-  let x0=W,x1=-1,y0=H,y1=-1;
-  for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(op(x,y)){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
-  if(x1<0){afterEdit();return}
-  const h=y1-y0+1,hy=y0+Math.round(h*.33),ly=y0+Math.round(h*.68),cx=(x0+x1+1)/2;
-  const L=[],R=[];
-  for(let y=hy;y<ly;y++){const rs=runs(y,x0,x1);if(rs.length>=3){const r=rs.find(r=>r.s<=cx&&r.e+1>=cx)||rs[rs.length>>1];L.push(r.s);R.push(r.e)}}
-  let bL,bR;
-  if(L.length){bL=med(L);bR=med(R)}else{const w=x1-x0+1;bL=x0+Math.round(w*.22);bR=x1-Math.round(w*.22)}
-  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
-    if(!op(x,y))continue;let k;
-    if(y<hy)k='H';else if(y>=ly)k=x+.5<cx?'LL':'LR';else k=x<bL?'AL':x>bR?'AR':'B';
-    part[y*W+x]=KI[k];
-  }
-  piv={};hist=[];afterEdit();
-}
-
-function calcBoxes(){
-  bbox=PARTS.map(()=>null);
-  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=part[y*W+x];if(p<0)continue;const b=bbox[p]||(bbox[p]={x0:x,x1:x,y0:y,y1:y});b.x0=Math.min(b.x0,x);b.x1=Math.max(b.x1,x);b.y0=Math.min(b.y0,y);b.y1=Math.max(b.y1,y)}
-  PARTS.forEach((p,i)=>{
-    const b=bbox[i];if(!b||piv[p.k])return;const cx=(b.x0+b.x1+1)/2;
-    piv[p.k]=p.k==='H'?{x:cx,y:b.y1+1}:p.k==='B'?{x:cx,y:(b.y0+b.y1+1)/2}:{x:cx,y:b.y0+.5};
-  });
-}
-
-function render(fr,amp){
-  const OW=W+PAD*2,OH=H+PAD*2,out=new ImageData(OW,OH),d=out.data;
-  const g=fr.G||{},b=fr.B||{};
-  const put=(sx,sy,X,Y)=>{X+=PAD;Y+=PAD;if(X<0||Y<0||X>=OW||Y>=OH)return;const s=(sy*W+sx)*4,t=(Y*OW+X)*4;d[t]=px[s];d[t+1]=px[s+1];d[t+2]=px[s+2];d[t+3]=px[s+3]};
-  for(const k of ORDER){
-    const pi=KI[k],bb=bbox[pi];if(!bb)continue;
-    const t=fr[k]||{};
-    let dx=((t.x||0)+(g.x||0))*amp,dy=((t.y||0)+(g.y||0))*amp;
-    if(UPPER.has(k)){dx+=(b.x||0)*amp;dy+=(b.y||0)*amp}
-    const r=(t.r||0)*Math.PI/180;
-    if(!r){for(let y=bb.y0;y<=bb.y1;y++)for(let x=bb.x0;x<=bb.x1;x++)if(part[y*W+x]===pi)put(x,y,x+dx,y+dy);continue}
-    const p=piv[k],c=Math.cos(r),s=Math.sin(r);
-    let mx=1e9,Mx=-1e9,my=1e9,My=-1e9;
-    for(const [cx,cy] of [[bb.x0,bb.y0],[bb.x1+1,bb.y0],[bb.x0,bb.y1+1],[bb.x1+1,bb.y1+1]]){
-      const ux=cx-p.x,uy=cy-p.y,X=p.x+ux*c-uy*s+dx,Y=p.y+ux*s+uy*c+dy;
-      mx=Math.min(mx,X);Mx=Math.max(Mx,X);my=Math.min(my,Y);My=Math.max(My,Y);
-    }
-    for(let Y=Math.floor(my)-1;Y<=Math.ceil(My)+1;Y++)for(let X=Math.floor(mx)-1;X<=Math.ceil(Mx)+1;X++){
-      const ux=X+.5-dx-p.x,uy=Y+.5-dy-p.y;
-      const sx=Math.floor(p.x+ux*c+uy*s),sy=Math.floor(p.y-ux*s+uy*c);
-      if(sx<0||sy<0||sx>=W||sy>=H||part[sy*W+sx]!==pi)continue;
-      put(sx,sy,X,Y);
-    }
-  }
-  return out;
-}
-
-function zoomFor(w,h,maxW,maxH){return Math.max(2,Math.floor(Math.min(maxW/w,maxH/h)))}
-
-function drawEd(){
-  const box=ed.parentElement.clientWidth-28;
-  const z=zoomFor(W,H,Math.min(box,520),420);
-  ed.width=W*z;ed.height=H*z;
-  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
-    ex.fillStyle=(x+y)%2?'#2a2931':'#24232b';ex.fillRect(x*z,y*z,z,z);
-    const i=(y*W+x)*4;if(px[i+3]<=16)continue;
-    ex.fillStyle=`rgba(${px[i]},${px[i+1]},${px[i+2]},${px[i+3]/255})`;ex.fillRect(x*z,y*z,z,z);
-    const p=part[y*W+x];
-    if($('ov').checked&&p>=0){ex.globalAlpha=.5;ex.fillStyle=PARTS[p].c;ex.fillRect(x*z,y*z,z,z);ex.globalAlpha=1}
-  }
-  if(z>=8){ex.strokeStyle='rgba(255,255,255,.06)';ex.lineWidth=1;ex.beginPath();for(let x=1;x<W;x++){ex.moveTo(x*z+.5,0);ex.lineTo(x*z+.5,H*z)}for(let y=1;y<H;y++){ex.moveTo(0,y*z+.5);ex.lineTo(W*z,y*z+.5)}ex.stroke()}
-  PARTS.forEach((p,i)=>{
-    const q=piv[p.k];if(!q||!bbox[i])return;const sel=i===cur,R=sel?Math.max(6,z*.6):Math.max(3,z*.3);
-    ex.beginPath();ex.arc(q.x*z,q.y*z,R,0,7);ex.fillStyle=p.c;ex.fill();ex.lineWidth=sel?3:1.5;ex.strokeStyle='#fff';ex.stroke();
-  });
-  $('size').textContent=W+'×'+H+'px';
-}
-
-function afterEdit(){calcBoxes();drawEd();buildFrames()}
-
-function cell(e){const r=ed.getBoundingClientRect();return[Math.floor((e.clientX-r.left)/r.width*W),Math.floor((e.clientY-r.top)/r.height*H)]}
-let down=false;
-function apply(e){
-  const [x,y]=cell(e);if(x<0||y<0||x>=W||y>=H)return;
-  if(tool==='pivot'){piv[PARTS[cur].k]={x:x+.5,y:y+.5};afterEdit();return}
-  const n=+$('brush').value,o=Math.floor((n-1)/2);let ch=false;
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const X=x-o+i,Y=y-o+j;if(X<0||Y<0||X>=W||Y>=H||!op(X,Y))continue;if(part[Y*W+X]!==cur){part[Y*W+X]=cur;ch=true}}
-  if(ch){calcBoxes();drawEd()}
-}
-ed.addEventListener('pointerdown',e=>{hist.push({part:part.slice(),piv:JSON.parse(JSON.stringify(piv))});if(hist.length>40)hist.shift();down=true;ed.setPointerCapture(e.pointerId);apply(e)});
-ed.addEventListener('pointermove',e=>{if(down&&tool==='paint')apply(e)});
-const up=()=>{if(down){down=false;buildFrames()}};
-ed.addEventListener('pointerup',up);ed.addEventListener('pointercancel',up);
-
-$('undo').onclick=()=>{const h=hist.pop();if(!h)return;part=h.part;piv=h.piv;afterEdit()};
-$('auto').onclick=autoSplit;
-$('sample').onclick=loadSample;
-$('ov').onchange=drawEd;
-$('tools').addEventListener('click',e=>{const b=e.target.closest('button[data-t]');if(!b)return;tool=b.dataset.t;document.querySelectorAll('#tools button').forEach(x=>x.classList.toggle('on',x===b));
-  $('hint').textContent=tool==='pivot'?'부위를 고른 뒤 회전 중심이 될 픽셀을 누르세요. 팔은 어깨, 다리는 골반 쪽이 자연스러워요.':'부위를 고른 뒤 픽셀을 칠하면 그 부위로 바뀌어요.';drawEd()});
-
-function drawParts(){
-  $('parts').innerHTML=PARTS.map((p,i)=>`<button data-i="${i}" class="${i===cur?'on':''}"><i style="background:${p.c}"></i>${p.n}</button>`).join('');
-}
-$('parts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cur=+b.dataset.i;drawParts();drawEd()});
-
-function gcd(a,b){while(b){[a,b]=[b,a%b]}return a}
-function detectScale(d,w,h){
-  let g=0;const same=(i,j)=>d[i]===d[j]&&d[i+1]===d[j+1]&&d[i+2]===d[j+2]&&d[i+3]===d[j+3];
-  for(let y=0;y<h;y+=Math.max(1,h>>6)){let run=1;for(let x=1;x<=w;x++){if(x<w&&same((y*w+x)*4,(y*w+x-1)*4))run++;else{g=gcd(g,run);run=1;if(g===1)return 1}}}
-  for(let x=0;x<w;x+=Math.max(1,w>>6)){let run=1;for(let y=1;y<=h;y++){if(y<h&&same((y*w+x)*4,((y-1)*w+x)*4))run++;else{g=gcd(g,run);run=1;if(g===1)return 1}}}
-  return g||1;
-}
-$('file').onchange=e=>{
-  const f=e.target.files[0];if(!f)return;const url=URL.createObjectURL(f),img=new Image();
-  img.onload=()=>{
-    const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const x=c.getContext('2d');x.drawImage(img,0,0);
-    const d=x.getImageData(0,0,c.width,c.height).data,s=detectScale(d,c.width,c.height);
-    const w=Math.floor(c.width/s),h=Math.floor(c.height/s);
-    if(w>128||h>128){$('hint').textContent=`이미지가 ${w}×${h}px라 너무 커요. 128px 이하의 원본 크기 도트를 올려 주세요.`;return}
-    W=w;H=h;px=new Uint8ClampedArray(W*H*4);
-    for(let y=0;y<H;y++)for(let X=0;X<W;X++){const si=((y*s+(s>>1))*c.width+X*s+(s>>1))*4,ti=(y*W+X)*4;for(let k=0;k<4;k++)px[ti+k]=d[si+k]}
-    $('hint').textContent=s>1?`${s}배로 키운 이미지라 ${W}×${H}px로 줄여서 불러왔어요.`:`${W}×${H}px 도안을 불러왔어요.`;
-    autoSplit();URL.revokeObjectURL(url);
-  };
-  img.src=url;e.target.value='';
-};
-
-$('anim').innerHTML=Object.entries(ANIMS).map(([k,a])=>`<option value="${k}">${a.n}</option>`).join('');
+/* ---- 초기 선택지 ---- */
+$('sample').innerHTML='<option value="">샘플 고르기</option>'+Object.entries(DotRigSamples.list).map(([k,s])=>`<option value="${k}">샘플: ${s.name}</option>`).join('');
+$('tpl').innerHTML=Object.entries(R.TEMPLATES).map(([k,t])=>`<option value="${k}">${t.name}</option>`).join('');
+$('anim').innerHTML=Object.entries(R.ACTIONS).map(([k,a])=>`<option value="${k}">${a.name}</option>`).join('');
 $('anim').value='walk';
 
-function buildFrames(){
-  if(!px)return;const a=ANIMS[$('anim').value],amp=+$('amp').value;
-  frames=a.f.map(f=>render(f,amp));
-  const OW=W+PAD*2,OH=H+PAD*2;
-  const z=zoomFor(OW,OH,Math.min(pv.parentElement.clientWidth-28,420),300);
-  pv.width=OW*z;pv.height=OH*z;
-  const zs=Math.max(2,Math.floor(72/OH));
-  $('strip').innerHTML='';
-  frames.forEach(fd=>{const c=document.createElement('canvas');c.width=OW*zs;c.height=OH*zs;blit(c.getContext('2d'),fd,zs);$('strip').appendChild(c)});
-  $('fcount').textContent=frames.length+'프레임 · '+OW+'×'+OH+'px';
-  fi=0;tick(true);
+function loadSample(k){
+  const s=DotRigSamples.list[k],{w,h,px}=DotRigSamples.toPixels(s);
+  rig=R.createRig(w,h,px);$('tpl').value=s.template;$('facing').value=String(s.facing);
+  R.autoSplit(rig,s.template,{facing:s.facing});sel=0;hist=[];changed(true);
+  hint(`${s.name} 샘플이에요. 직접 그린 펫은 "도안 올리기"로 불러오세요.`);
 }
-function blit(ctx,fd,z){const t=document.createElement('canvas');t.width=fd.width;t.height=fd.height;t.getContext('2d').putImageData(fd,0,0);ctx.imageSmoothingEnabled=false;ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);ctx.drawImage(t,0,0,fd.width*z,fd.height*z)}
-function tick(once){
-  clearTimeout(timer);if(!frames.length)return;
-  const z=pv.width/frames[0].width;blit(pc,frames[fi%frames.length],z);
-  [...$('strip').children].forEach((c,i)=>c.style.outline=i===fi%frames.length?'2px solid #ff4a1c':'none');
-  if(!playing)return;
-  timer=setTimeout(()=>{fi=(fi+1)%frames.length;tick()},ANIMS[$('anim').value].ms/ +$('spd').value);
+$('sample').onchange=e=>{if(e.target.value)loadSample(e.target.value)};
+
+/* ---- 도안 가져오기 ---- */
+function importImage(img){
+  lastImg=img;
+  const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const x=c.getContext('2d');x.drawImage(img,0,0);
+  let d=x.getImageData(0,0,c.width,c.height).data,w=c.width,h=c.height;
+  const t=+$('target').value,s=R.detectScale(d,w,h);
+  let ow,oh,msg;
+  if(t){const k=t/Math.max(w,h);ow=Math.max(1,Math.round(w*k));oh=Math.max(1,Math.round(h*k));msg=`긴 쪽을 ${t}px로 맞춰 ${ow}×${oh}px로 불러왔어요.`}
+  else if(s>1){ow=Math.floor(w/s);oh=Math.floor(h/s);msg=`${s}배로 키운 도트라 ${ow}×${oh}px로 줄였어요.`}
+  else{ow=w;oh=h;msg=`${w}×${h}px 그대로 불러왔어요.`}
+  if(ow>160||oh>160){hint('너무 커요. 크기를 64나 96으로 골라 주세요.');return}
+  let px=(ow===w&&oh===h)?new Uint8ClampedArray(d):R.downsample(d,w,h,ow,oh);
+  if($('bg').checked)px=R.removeBackground(px,ow,oh,40);
+  rig=R.createRig(ow,oh,px);R.autoSplit(rig,$('tpl').value,{facing:+$('facing').value});sel=0;hist=[];$('sample').value='';
+  changed(true);hint(msg+' 부위가 어긋난 곳은 칠해서 고쳐 주세요.');
 }
-$('anim').onchange=buildFrames;
-$('amp').oninput=()=>{$('ampv').textContent=$('amp').value+'px';buildFrames()};
-$('spd').oninput=()=>{$('spdv').textContent=(+$('spd').value).toFixed(1)+'×'};
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f),img=new Image();img.onload=()=>{importImage(img);URL.revokeObjectURL(u)};img.src=u;e.target.value=''};
+$('target').onchange=$('bg').onchange=()=>{if(lastImg)importImage(lastImg)};
+
+$('auto').onclick=()=>{if(!rig)return;snap();R.autoSplit(rig,$('tpl').value,{facing:+$('facing').value});sel=0;changed(true)};
+$('tpl').onchange=()=>$('auto').onclick();
+$('facing').onchange=()=>{if(!rig)return;rig.facing=+$('facing').value;R.touch(rig);changed(true)};
+
+/* ---- 편집 기록 ---- */
+function snap(){if(!rig)return;hist.push({mask:rig.mask.slice(),parts:JSON.stringify(rig.parts),seq:rig._seq});if(hist.length>50)hist.shift()}
+$('undo').onclick=()=>{const h=hist.pop();if(!h)return;rig.mask=h.mask;rig.parts=JSON.parse(h.parts);rig._seq=h.seq;sel=Math.min(sel,rig.parts.length-1);R.touch(rig);changed(true)};
+
+function changed(rebake){R.touch(rig);R.refreshPivots(rig);drawEd();drawParts();if(rebake)bakeNow()}
+function hint(t){$('hint').textContent=t}
+
+/* ---- 편집 화면 ---- */
+function drawEd(){
+  if(!rig)return;const{w,h}=rig;
+  const z=Math.max(2,Math.floor(Math.min((ed.parentElement.clientWidth-28)/w,520/w,440/h)));
+  ed.width=w*z;ed.height=h*z;const ov=$('ov').checked;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    ex.fillStyle=(x+y)%2?'#2a2931':'#24232b';ex.fillRect(x*z,y*z,z,z);
+    const i=(y*w+x)*4;if(rig.px[i+3]<=16)continue;
+    ex.fillStyle=`rgb(${rig.px[i]},${rig.px[i+1]},${rig.px[i+2]})`;ex.fillRect(x*z,y*z,z,z);
+    const m=rig.mask[y*w+x];
+    if(ov&&m>=0){ex.globalAlpha=m===sel?.6:.32;ex.fillStyle=rig.parts[m].color;ex.fillRect(x*z,y*z,z,z);ex.globalAlpha=1}
+  }
+  if(z>=8){ex.strokeStyle='rgba(255,255,255,.06)';ex.beginPath();for(let x=1;x<w;x++){ex.moveTo(x*z+.5,0);ex.lineTo(x*z+.5,h*z)}for(let y=1;y<h;y++){ex.moveTo(0,y*z+.5);ex.lineTo(w*z,y*z+.5)}ex.stroke()}
+  const bb=R.bboxes(rig);
+  rig.parts.forEach((p,i)=>{if(!bb[i])return;const s=i===sel,r=s?Math.max(6,z*.55):Math.max(3,z*.28);
+    ex.beginPath();ex.arc(p.pivot.x*z,p.pivot.y*z,r,0,7);ex.fillStyle=p.color;ex.fill();ex.lineWidth=s?3:1.5;ex.strokeStyle='#fff';ex.stroke()});
+  $('size').textContent=`${w}×${h}px · 부위 ${rig.parts.length}개`;
+}
+
+function cell(e){const r=ed.getBoundingClientRect();return[Math.floor((e.clientX-r.left)/r.width*rig.w),Math.floor((e.clientY-r.top)/r.height*rig.h)]}
+const opq=(x,y)=>rig.px[(y*rig.w+x)*4+3]>16;
+function paint(x,y){
+  const n=+$('brush').value,o=Math.floor((n-1)/2);let ch=false;
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const X=x-o+i,Y=y-o+j;if(X<0||Y<0||X>=rig.w||Y>=rig.h||!opq(X,Y))continue;const k=Y*rig.w+X;if(rig.mask[k]!==sel){rig.mask[k]=sel;ch=true}}
+  if(ch){R.touch(rig);R.refreshPivots(rig);drawEd()}
+}
+function fill(x,y){
+  if(!opq(x,y))return;const w=rig.w,k0=y*w+x,px=rig.px,same=k=>px[k*4]===px[k0*4]&&px[k*4+1]===px[k0*4+1]&&px[k*4+2]===px[k0*4+2]&&px[k*4+3]>16;
+  const seen=new Uint8Array(w*rig.h),st=[k0];seen[k0]=1;
+  while(st.length){const k=st.pop();rig.mask[k]=sel;const X=k%w,Y=(k/w)|0;for(const n of [X>0?k-1:-1,X<w-1?k+1:-1,Y>0?k-w:-1,Y<rig.h-1?k+w:-1])if(n>=0&&!seen[n]&&same(n)){seen[n]=1;st.push(n)}}
+  changed(true);
+}
+let down=false;
+ed.addEventListener('pointerdown',e=>{if(!rig||!rig.parts[sel])return;snap();down=true;ed.setPointerCapture(e.pointerId);const[x,y]=cell(e);if(x<0||y<0||x>=rig.w||y>=rig.h)return;
+  if(tool==='pivot'){const p=rig.parts[sel];p.pivot={x:x+.5,y:y+.5};p.pivotAuto=false;changed(true);down=false}
+  else if(tool==='fill'){fill(x,y);down=false}
+  else paint(x,y)});
+ed.addEventListener('pointermove',e=>{if(!down||tool!=='paint')return;const[x,y]=cell(e);if(x>=0&&y>=0&&x<rig.w&&y<rig.h)paint(x,y)});
+const up=()=>{if(down){down=false;changed(true)}};
+ed.addEventListener('pointerup',up);ed.addEventListener('pointercancel',up);
+$('ov').onchange=drawEd;
+const tips={paint:'부위를 고르고 칠하면 그 부위로 바뀌어요.',fill:'누른 픽셀과 이어진 같은 색 영역을 한 번에 지금 부위로 바꿔요. 눈·뿔·날개 무늬 고칠 때 편해요.',pivot:'지금 부위가 돌아갈 중심을 누르세요. 다리는 골반, 꼬리는 뿌리, 머리는 목이에요.'};
+$('tools').addEventListener('click',e=>{const b=e.target.closest('button[data-t]');if(!b)return;tool=b.dataset.t;document.querySelectorAll('#tools button[data-t]').forEach(x=>x.classList.toggle('on',x===b));hint(tips[tool])});
+
+/* ---- 부위 목록·속성 ---- */
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function descendants(id){const out=new Set([id]);let grew=true;while(grew){grew=false;for(const p of rig.parts)if(p.parent&&out.has(p.parent)&&!out.has(p.id)){out.add(p.id);grew=true}}return out}
+function drawParts(){
+  if(!rig)return;
+  $('chips').innerHTML=rig.parts.map((p,i)=>`<button data-i="${i}" class="${i===sel?'on':''}"><i style="background:${p.color}"></i>${esc(p.name)}</button>`).join('')+'<button id="add">＋ 부위</button>';
+  const p=rig.parts[sel];if(!p){$('detail').innerHTML='';return}
+  const bad=descendants(p.id),opt=(v,l,c)=>`<option value="${v}" ${c?'selected':''}>${l}</option>`;
+  $('detail').innerHTML=`
+   <label>이름<input type="text" id="pName" value="${esc(p.name)}"></label>
+   <label>역할<select id="pRole">${Object.entries(R.ROLES).map(([k,n])=>opt(k,n,p.role===k)).join('')}</select></label>
+   <label>좌우 · 가까운 쪽<select id="pSide">${opt('','없음',!p.side)}${opt('L','왼쪽 / 1번',p.side==='L')}${opt('R','오른쪽 / 2번',p.side==='R')}</select></label>
+   <label>앞뒤 (네발 다리)<select id="pGroup">${opt('','없음',!p.group)}${opt('front','앞',p.group==='front')}${opt('back','뒤',p.group==='back')}</select></label>
+   <label>부모<select id="pParent">${opt('','없음 (뿌리)',!p.parent)}${rig.parts.filter(q=>!bad.has(q.id)).map(q=>opt(q.id,esc(q.name),p.parent===q.id)).join('')}</select></label>
+   <label>그리는 순서<div class="zbox"><button id="zDn" aria-label="뒤로">−</button><span>${p.z}</span><button id="zUp" aria-label="앞으로">＋</button></div></label>
+   <label>관절<button id="pAuto">${p.pivotAuto?'자동 위치 사용 중':'자동 위치로 되돌리기'}</button></label>
+   <label>&nbsp;<button id="pDel" class="del" ${rig.parts.length<2?'disabled':''}>부위 삭제</button></label>`;
+}
+$('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.id==='add'){snap();const body=rig.parts.find(q=>q.role==='body');sel=R.addPart(rig,{role:'extra',name:'새 부위 '+(rig.parts.length+1),parent:body?body.id:null,z:1});
+    tool='paint';document.querySelectorAll('#tools button[data-t]').forEach(x=>x.classList.toggle('on',x.dataset.t==='paint'));hint('새 부위를 만들었어요. 칠해서 영역을 정하고 역할을 골라 주세요.');changed(false);return}
+  sel=+b.dataset.i;drawEd();drawParts()});
+$('detail').addEventListener('input',e=>{if(e.target.id==='pName'){rig.parts[sel].name=e.target.value;document.querySelector(`#chips button[data-i="${sel}"]`).lastChild.textContent=e.target.value}});
+$('detail').addEventListener('change',e=>{const p=rig.parts[sel],t=e.target;if(!p)return;
+  if(t.id==='pName')return;snap();
+  if(t.id==='pRole'){p.role=t.value;p.pivotAuto=true}
+  if(t.id==='pSide')p.side=t.value;
+  if(t.id==='pGroup')p.group=t.value;
+  if(t.id==='pParent')p.parent=t.value||null;
+  changed(true)});
+$('detail').addEventListener('click',e=>{const p=rig.parts[sel],b=e.target.closest('button');if(!p||!b)return;
+  if(b.id==='zUp'||b.id==='zDn'){snap();p.z+=b.id==='zUp'?1:-1;changed(true)}
+  if(b.id==='pAuto'){snap();p.pivotAuto=true;changed(true)}
+  if(b.id==='pDel'){snap();R.removePart(rig,sel);sel=Math.max(0,sel-1);changed(true)}});
+
+/* ---- 미리보기 ---- */
+function toCanvas(fr,z){const t=document.createElement('canvas');t.width=fr.width;t.height=fr.height;t.getContext('2d').putImageData(new ImageData(fr.data,fr.width,fr.height),0,0);
+  if(z===1)return t;const c=document.createElement('canvas');c.width=fr.width*z;c.height=fr.height*z;const x=c.getContext('2d');x.imageSmoothingEnabled=false;x.drawImage(t,0,0,c.width,c.height);return c}
+function opts(){return{amp:+$('amp').value,rot:$('rot').value,speed:+$('spd').value}}
+function bakeNow(){
+  if(!rig)return;baked=R.bake(rig,$('anim').value,opts());
+  const f0=baked.frames[0],z=Math.max(1,Math.floor(Math.min((pv.parentElement.clientWidth-28)/f0.width,320/f0.height)));
+  pv.width=f0.width*z;pv.height=f0.height*z;
+  const zs=Math.max(1,Math.floor(80/f0.height));
+  $('strip').replaceChildren(...baked.frames.map(fr=>toCanvas(fr,zs)));
+  $('fcount').textContent=`${baked.frames.length}프레임 · ${f0.width}×${f0.height}px`;
+  fi%=baked.frames.length;tick();
+}
+function tick(){
+  clearTimeout(timer);if(!baked)return;const fr=baked.frames[fi%baked.frames.length];
+  pc.imageSmoothingEnabled=false;pc.clearRect(0,0,pv.width,pv.height);pc.drawImage(toCanvas(fr,1),0,0,pv.width,pv.height);
+  [...$('strip').children].forEach((c,i)=>c.style.outline=i===fi%baked.frames.length?'2px solid #ff4a1c':'none');
+  if(playing)timer=setTimeout(()=>{fi++;tick()},baked.ms);
+}
+$('anim').onchange=$('rot').onchange=()=>{fi=0;bakeNow()};
+$('amp').oninput=()=>{$('ampv').textContent='×'+$('amp').value;bakeNow()};
+$('spd').oninput=()=>{$('spdv').textContent=(+$('spd').value).toFixed(1)+'×';if(baked)baked.ms=Math.round(R.ACTIONS[$('anim').value].ms/ +$('spd').value)};
 $('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'일시정지':'재생';tick()};
 $('strip').addEventListener('click',e=>{const i=[...$('strip').children].indexOf(e.target);if(i<0)return;playing=false;$('play').textContent='재생';fi=i;tick()});
 
-let metaText='';
-$('mk').onclick=()=>{
-  if(!frames.length)return;const s=+$('scale').value,fw=frames[0].width,fh=frames[0].height;
-  const c=document.createElement('canvas');c.width=fw*s*frames.length;c.height=fh*s;const x=c.getContext('2d');x.imageSmoothingEnabled=false;
-  frames.forEach((fd,i)=>{const t=document.createElement('canvas');t.width=fw;t.height=fh;t.getContext('2d').putImageData(fd,0,0);x.drawImage(t,i*fw*s,0,fw*s,fh*s)});
-  const a=ANIMS[$('anim').value];
-  $('sheet').innerHTML=`<img alt="${a.n} 스프라이트 시트" src="${c.toDataURL('image/png')}">`;
-  metaText=JSON.stringify({animation:$('anim').value,frameWidth:fw*s,frameHeight:fh*s,frames:frames.length,frameDurationMs:Math.round(a.ms/ +$('spd').value),layout:'horizontal'},null,2);
-  $('meta').textContent=metaText;
-};
-$('cp').onclick=async()=>{if(!metaText)$('mk').onclick();try{await navigator.clipboard.writeText(metaText);$('cp').textContent='복사됨'}catch{$('cp').textContent='복사 안 됨'}setTimeout(()=>$('cp').textContent='정보 복사',1500)};
+/* ---- 내보내기 ---- */
+function download(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+function makeSheet(){
+  if(!rig)return null;const b=R.bakeAll(rig,opts()),s=R.sheet(b,+$('scale').value);
+  const c=document.createElement('canvas');c.width=s.width;c.height=s.height;c.getContext('2d').putImageData(new ImageData(s.data,s.width,s.height),0,0);
+  sheetOut={canvas:c,meta:s.meta};
+  $('sheet').innerHTML=`<img alt="모든 동작 스프라이트 시트" src="${c.toDataURL('image/png')}">`;
+  $('meta').textContent=JSON.stringify(s.meta,null,2);return sheetOut;
+}
+const base=()=>(rig&&rig.name)||'pet';
+$('mk').onclick=makeSheet;
+$('savePng').onclick=()=>{const s=sheetOut||makeSheet();if(s)s.canvas.toBlob(b=>download(base()+'-sheet.png',b))};
+$('saveJson').onclick=()=>{const s=sheetOut||makeSheet();if(s)download(base()+'-sheet.json',new Blob([JSON.stringify(s.meta,null,2)],{type:'application/json'}))};
+$('saveRig').onclick=()=>{if(rig)download(base()+'.dotrig.json',new Blob([R.serialize(rig)],{type:'application/json'}))};
+$('loadRig').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{rig=R.deserialize(await f.text());rig.name=f.name.replace(/\.dotrig\.json$|\.json$/,'');$('tpl').value=rig.template;$('facing').value=String(rig.facing);sel=0;hist=[];changed(true);hint('리그를 불러왔어요.')}catch(err){hint('불러오지 못했어요: '+err.message)}e.target.value=''};
 
 let lastW=0;
-const ro=new ResizeObserver(en=>{const w=Math.round(en[0].contentRect.width);if(w===lastW||!px)return;lastW=w;drawEd();buildFrames()});ro.observe(document.querySelector('main'));
-drawParts();loadSample();
+new ResizeObserver(en=>{const w=Math.round(en[0].contentRect.width);if(w===lastW||!rig)return;lastW=w;drawEd();bakeNow()}).observe(document.querySelector('main'));
+$('sample').value='cat';loadSample('cat');
 }
 </script>
 </body>
