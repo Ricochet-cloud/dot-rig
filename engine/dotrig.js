@@ -262,9 +262,13 @@
     idle: {
       name: '대기', frames: 6, ms: 170, fn(p, q, t, c) {
         switch (p.role) {
-          case 'body':
-            if (c.slime) { q.sx = 1 + 0.07 * S(TAU * t); q.sy = 1 - 0.07 * S(TAU * t); }
-            else q.y = Math.round(c.a * (0.5 - 0.5 * C(TAU * t))); break;
+          case 'body': {
+            // 숨쉬기: 부위를 움직이지 않고 발을 기준으로 몸 전체를 살짝 늘였다 줄임 (틈이 안 생김)
+            const k = 0.5 - 0.5 * C(TAU * t);
+            if (c.slime) { c.G.sy = 1 - 1.5 * c.breath * k; c.G.sx = 1 + 1.5 * c.breath * k; }
+            else { c.G.sy = 1 + c.breath * k; c.G.sx = 1 - 0.4 * c.breath * k; }
+            break;
+          }
           case 'tail': q.r = c.f * 10 * S(TAU * t); break;
           case 'ear': q.r = t >= 0.5 && t < 0.67 ? -c.sd * 12 : 0; break;
           case 'wing': q.r = c.sd * 6 * S(TAU * t); break;
@@ -305,8 +309,8 @@
     sleep: {
       name: '잠', frames: 4, ms: 380, fn(p, q, t, c) {
         switch (p.role) {
-          case 'body': if (!c.slime) q.y = c.a; q.sy = 1 + 0.05 * S(TAU * t); q.sx = 1 - 0.03 * S(TAU * t); break;
-          case 'head': if (c.side) q.r = c.f * (12 + 3 * S(TAU * t)); else if (c.big) q.r = 8; break;
+          case 'body': { const k = 0.5 - 0.5 * C(TAU * t); c.G.sy = 1 + 1.6 * c.breath * k; c.G.sx = 1 - 0.6 * c.breath * k; break; }
+          case 'head': if (c.side) q.r = c.f * (10 + 2 * S(TAU * t)); break;
           case 'ear': q.r = c.sd * 10; break;
           case 'tail': q.r = c.f * 6; break;
           case 'eye': q.close = 1; break;
@@ -346,7 +350,8 @@
   }
 
   function poseAt(rig, key, t, A) {
-    const act = ACTIONS[key], bb = bboxes(rig), G = { x: 0, y: 0 };
+    const act = ACTIONS[key], bb = bboxes(rig), G = { x: 0, y: 0, sx: 1, sy: 1 };
+    const cbx = contentBox(rig), breath = Math.min(0.07, Math.max(0.015, 1.6 / (cbx ? cbx.h : rig.h)));
     const byId = Object.fromEntries(rig.parts.map((p, i) => [p.id, i]));
     const P = rig.parts.map(() => ({ x: 0, y: 0, r: 0, sx: 1, sy: 1, close: 0 }));
     rig.parts.forEach((p, i) => {
@@ -356,7 +361,7 @@
       const b = bb[ref], refRole = rig.parts[ref].role;
       const small = !b || (b.y1 - b.y0 + 1) < 8 || (rig.view === 'front' && (refRole === 'leg' || refRole === 'arm'));
       act.fn(p, P[i], t, {
-        A, a: Math.max(1, Math.round(A / 2)), G, f: rig.facing, big: !!(bb[i] && bb[i].y1 - bb[i].y0 + 1 >= 16), sd: p.side === 'R' ? -1 : 1, ph: phaseOf(rig, p), small,
+        A, a: Math.max(1, Math.round(A / 2)), breath, G, f: rig.facing, big: !!(bb[i] && bb[i].y1 - bb[i].y0 + 1 >= 16), sd: p.side === 'R' ? -1 : 1, ph: phaseOf(rig, p), small,
         side: rig.view === 'side', slime: rig.template === 'slime'
       });
       // 긴 날개·꼬리·귀는 끝이 너무 많이 휘둘리지 않게 각도를 줄임 (끝 이동량 기준)
@@ -428,7 +433,10 @@
     const byId = Object.fromEntries(rig.parts.map((p, i) => [p.id, i]));
     // 자식은 부모의 이동·회전만 물려받고 늘이기·누르기는 안 받음 (얼굴이 찌그러지지 않게).
     // 대신 부모가 눌리면 자식 관절이 따라 내려가도록 위치만 맞춰 줌.
-    const att = [], world = [], G = [1, 0, 0, 1, pose.G.x, pose.G.y];
+    const cbx = contentBox(rig), gsx = pose.G.sx || 1, gsy = pose.G.sy || 1;
+    // 전체 늘이기·누르기는 발(그림 바닥 가운데)을 기준으로
+    const ancX = cbx ? (cbx.x0 + cbx.x1 + 1) / 2 : rig.w / 2, ancY = cbx ? cbx.y1 + 1 : rig.h;
+    const att = [], world = [], G = [gsx, 0, 0, gsy, pose.G.x + ancX - gsx * ancX, pose.G.y + ancY - gsy * ancY];
     const attach = (i, depth) => {
       if (att[i]) return att[i];
       const p = rig.parts[i], par = p.parent != null ? byId[p.parent] : undefined;
