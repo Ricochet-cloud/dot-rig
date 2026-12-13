@@ -69,7 +69,7 @@ label.chk input{width:20px;height:20px}
   <div class="row top">
     <select id="sample" aria-label="샘플"></select>
     <button class="file go">도안 올리기<input type="file" id="file" accept="image/png,image/webp,image/gif,image/jpeg"></button>
-    <select id="target" aria-label="불러올 크기"><option value="0">크기 자동</option><option>32</option><option>48</option><option selected>64</option><option>96</option><option>128</option></select>
+    <select id="target" aria-label="불러올 크기"><option value="0" selected>크기 자동</option><option>32</option><option>48</option><option>64</option><option>96</option><option>128</option></select>
     <label class="chk"><input type="checkbox" id="bg" checked>배경 지우기</label>
   </div>
   <div class="row">
@@ -163,13 +163,17 @@ function importImage(img){
   const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const x=c.getContext('2d');x.drawImage(img,0,0);
   let d=x.getImageData(0,0,c.width,c.height).data,w=c.width,h=c.height;
   const t=+$('target').value,s=R.detectScale(d,w,h);
-  let ow,oh,msg;
-  if(t){const k=t/Math.max(w,h);ow=Math.max(1,Math.round(w*k));oh=Math.max(1,Math.round(h*k));msg=`긴 쪽을 ${t}px로 맞춰 ${ow}×${oh}px로 불러왔어요.`}
-  else if(s>1){ow=Math.floor(w/s);oh=Math.floor(h/s);msg=`${s}배로 키운 도트라 ${ow}×${oh}px로 줄였어요.`}
-  else{ow=w;oh=h;msg=`${w}×${h}px 그대로 불러왔어요.`}
-  if(ow>160||oh>160){hint('너무 커요. 크기를 64나 96으로 골라 주세요.');return}
-  let px=(ow===w&&oh===h)?new Uint8ClampedArray(d):R.downsample(d,w,h,ow,oh);
+  let ow,oh,msg,px,g;
+  if(t){const k=t/Math.max(w,h);ow=Math.max(1,Math.round(w*k));oh=Math.max(1,Math.round(h*k));px=R.downsample(d,w,h,ow,oh);msg=`긴 쪽을 ${t}px로 맞춰 불러왔어요.`}
+  else if(s>1){ow=Math.floor(w/s);oh=Math.floor(h/s);px=R.downsample(d,w,h,ow,oh);msg=`${s}배로 키운 도트라 원래 크기로 줄였어요.`}
+  else if(Math.max(w,h)>160&&(g=R.detectGrid(d,w,h))){const r=R.gridDownsample(d,w,h,g);ow=r.w;oh=r.h;px=r.px;msg=`그림 속 도트 한 칸(약 ${g.px.toFixed(1)}px)을 찾아서 칸마다 한 픽셀로 다시 찍었어요.`}
+  else if(Math.max(w,h)>160){const k=64/Math.max(w,h);ow=Math.round(w*k);oh=Math.round(h*k);px=R.downsample(d,w,h,ow,oh);msg='도트 칸을 못 찾아서 64px로 줄였어요. 크기를 직접 골라 봐도 돼요.'}
+  else{ow=w;oh=h;px=new Uint8ClampedArray(d);msg='원본 크기 그대로 불러왔어요.'}
+  if(w!==ow||h!==oh)R.quantize(px,36);
   if($('bg').checked)px=R.removeBackground(px,ow,oh,40);
+  const tr=R.trim(px,ow,oh,2);ow=tr.w;oh=tr.h;px=tr.px;
+  if(ow>192||oh>192){hint(`${ow}×${oh}px라 너무 커요. 크기를 96이나 128로 골라 주세요.`);return}
+  msg+=` (${ow}×${oh}px)`;
   rig=R.createRig(ow,oh,px);R.autoSplit(rig,$('tpl').value,{facing:+$('facing').value});sel=0;hist=[];$('sample').value='';
   changed(true);hint(msg+' 부위가 어긋난 곳은 칠해서 고쳐 주세요.');
 }

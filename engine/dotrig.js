@@ -251,7 +251,7 @@
         switch (p.role) {
           case 'body':
             if (c.slime) { q.sx = 1 + 0.07 * S(TAU * t); q.sy = 1 - 0.07 * S(TAU * t); }
-            else q.y = Math.round(c.A * (0.5 - 0.5 * C(TAU * t))); break;
+            else q.y = Math.round(c.a * (0.5 - 0.5 * C(TAU * t))); break;
           case 'tail': q.r = c.f * 10 * S(TAU * t); break;
           case 'ear': q.r = t >= 0.5 && t < 0.67 ? -c.sd * 12 : 0; break;
           case 'wing': q.r = c.sd * 6 * S(TAU * t); break;
@@ -264,10 +264,10 @@
         switch (p.role) {
           case 'body':
             if (c.slime) { c.G.y = -Math.round(2 * c.A * Math.max(0, S(TAU * t))); q.sy = 1 - 0.12 * C(TAU * t); q.sx = 2 - q.sy; }
-            else q.y = Math.round(c.A * (0.5 - 0.5 * C(2 * TAU * t))); break;
-          case 'leg': if (c.small) q.y = s > 0.3 ? -c.A : 0; else q.r = -c.f * 24 * s; break;
+            else q.y = Math.round(c.a * (0.5 - 0.5 * C(2 * TAU * t))); break;
+          case 'leg': if (c.small) q.y = s > 0.3 ? -c.a : 0; else q.r = -c.f * 24 * s; break;
           case 'shin': if (!c.small) q.r = c.f * 30 * Math.max(0, S(TAU * (t + c.ph + 0.25))); break;
-          case 'arm': if (c.small) q.y = s > 0.3 ? c.A : 0; else q.r = c.f * 20 * s; break;
+          case 'arm': if (c.small) q.y = s > 0.3 ? c.a : 0; else q.r = c.f * 20 * s; break;
           case 'forearm': if (!c.small) q.r = -c.f * 18 * Math.max(0, s); break;
           case 'tail': q.r = c.f * 12 * S(2 * TAU * t); break;
           case 'ear': q.r = -c.sd * 5 * S(2 * TAU * t); break;
@@ -291,7 +291,7 @@
     sleep: {
       name: '잠', frames: 4, ms: 380, fn(p, q, t, c) {
         switch (p.role) {
-          case 'body': if (!c.slime) q.y = c.A; q.sy = 1 + 0.05 * S(TAU * t); q.sx = 1 - 0.03 * S(TAU * t); break;
+          case 'body': if (!c.slime) q.y = c.a; q.sy = 1 + 0.05 * S(TAU * t); q.sx = 1 - 0.03 * S(TAU * t); break;
           case 'head': if (c.side) q.r = c.f * (12 + 3 * S(TAU * t)); else if (c.big) q.r = 8; break;
           case 'ear': q.r = c.sd * 10; break;
           case 'tail': q.r = c.f * 6; break;
@@ -303,7 +303,7 @@
         const d = 0.5 - 0.5 * C(2 * TAU * t);
         switch (p.role) {
           case 'body': if (c.slime) { q.sy = 1 - 0.1 * d; q.sx = 1 + 0.08 * d; } break;
-          case 'head': if (c.side) q.r = c.f * (6 + 14 * d); q.y = Math.round(c.A * d); break;
+          case 'head': if (c.side) q.r = c.f * (6 + 14 * d); q.y = Math.round(c.a * d); break;
           case 'tail': q.r = c.f * 14 * S(TAU * t); break;
         }
       }
@@ -313,7 +313,7 @@
         const a = Math.abs(S(TAU * t));
         switch (p.role) {
           case 'body': q.sy = 1 - 0.08 * a; q.sx = 1 + 0.06 * a; break;
-          case 'head': if (c.side) q.r = -c.f * 8 * S(TAU * t); else if (c.big) q.r = 10 * S(TAU * t); else q.x = Math.round(c.A * S(TAU * t)); break;
+          case 'head': if (c.side) q.r = -c.f * 8 * S(TAU * t); else if (c.big) q.r = 10 * S(TAU * t); else q.x = Math.round(c.a * S(TAU * t)); break;
           case 'ear': q.r = -c.sd * 14 * a; break;
           case 'tail': q.r = c.f * 30 * S(3 * TAU * t); break;
           case 'wing': q.r = c.sd * 15 * a; break;
@@ -340,9 +340,14 @@
       const b = bb[ref], refRole = rig.parts[ref].role;
       const small = !b || (b.y1 - b.y0 + 1) < 8 || (rig.view === 'front' && (refRole === 'leg' || refRole === 'arm'));
       act.fn(p, P[i], t, {
-        A, G, f: rig.facing, big: !!(bb[i] && bb[i].y1 - bb[i].y0 + 1 >= 16), sd: p.side === 'R' ? -1 : 1, ph: phaseOf(rig, p), small,
+        A, a: Math.max(1, Math.round(A / 2)), G, f: rig.facing, big: !!(bb[i] && bb[i].y1 - bb[i].y0 + 1 >= 16), sd: p.side === 'R' ? -1 : 1, ph: phaseOf(rig, p), small,
         side: rig.view === 'side', slime: rig.template === 'slime'
       });
+      // 긴 날개·꼬리·귀는 끝이 너무 많이 휘둘리지 않게 각도를 줄임 (끝 이동량 기준)
+      if (b && p.role !== 'head' && p.role !== 'body') {
+        const len = Math.max(b.x1 - b.x0, b.y1 - b.y0) + 1;
+        P[i].r *= Math.min(1, (p.role === 'wing' || p.role === 'tail' || p.role === 'ear' ? 32 : 40) / len);
+      }
     });
     return { G, P };
   }
@@ -397,7 +402,7 @@
 
   /* ---------- 굽기 ---------- */
   function padOf(rig) { return Math.max(4, Math.ceil(Math.max(rig.w, rig.h) * 0.3)); }
-  function ampOf(rig, mul) { const cb = contentBox(rig); return Math.max(1, Math.round((cb ? cb.h : rig.h) / 24)) * (mul || 1); }
+  function ampOf(rig, mul) { const cb = contentBox(rig); return Math.max(1, Math.round((cb ? cb.h : rig.h) / 32)) * (mul || 1); }
 
   function renderPose(rig, pose, opts) {
     opts = opts || {};
@@ -517,6 +522,118 @@
     }
     return g || 1;
   }
+  /**
+   * AI가 그린 도트풍 이미지의 실제 픽셀 격자(간격·시작점) 찾기.
+   * 색 경계가 가장 규칙적으로 걸리는 간격을 고름. 못 찾으면 null.
+   */
+  function detectGrid(d, w, h) {
+    const edges = (len, other, at) => {
+      const s = new Float32Array(len);
+      for (let i = 0; i < len - 1; i++) {
+        let n = 0;
+        for (let j = 0; j < other; j += 2) {
+          const a = at(i, j), b = at(i + 1, j);
+          if (Math.abs(d[a] - d[b]) + Math.abs(d[a + 1] - d[b + 1]) + Math.abs(d[a + 2] - d[b + 2]) + Math.abs(d[a + 3] - d[b + 3]) > 120) n++;
+        }
+        s[i] = n;
+      }
+      return s;
+    };
+    const fit = (s, len) => {
+      let mean = 0; for (let i = 0; i < len; i++) mean += s[i]; mean /= len;
+      if (!mean) return null;
+      // 간격마다 가장 잘 맞는 시작점의 점수
+      const pMin = Math.max(2, len / 220), pMax = Math.min(48, len / 12), list = [];
+      for (let p = pMin; p <= pMax; p += 0.02) {
+        let b = { score: 0, p, ph: 0 };
+        for (let ph = 0; ph < p; ph += 0.25) {
+          let sum = 0, n = 0;
+          for (let x = ph; x < len - 1; x += p) { sum += s[Math.round(x)]; n++; }
+          const score = sum / n / mean;
+          if (score > b.score) b = { score, p, ph };
+        }
+        list.push(b);
+      }
+      // 점수(경계가 격자선에 몰린 정도)는 진짜 간격의 2배·3배에서도 높게 나오고,
+      // 절반 간격에서는 확 떨어짐. 그래서 점수가 충분한 후보 중 경계를 가장 많이 덮는(점수/간격) 것을 고름.
+      const near = (q, r) => { let m = 0; for (const b of list) if (Math.abs(b.p - q) <= r && b.score > m) m = b.score; return m; };
+      let best = null;
+      for (const b of list) {
+        if (b.score < 1.55 || b.score < near(b.p, 0.3)) continue;
+        if (!best || b.score / b.p > best.score / best.p) best = b;
+      }
+      return best;
+    };
+    const gx = fit(edges(w, h, (x, y) => (y * w + x) * 4), w);
+    const gy = fit(edges(h, w, (y, x) => (y * w + x) * 4), h);
+    if (!gx || !gy) return null;
+    // 가로세로 간격은 거의 같아야 정상
+    if (Math.abs(gx.p - gy.p) / Math.max(gx.p, gy.p) > 0.15) return null;
+    return { px: gx.p, py: gy.p, ox: gx.ph + 1, oy: gy.ph + 1 };
+  }
+  /** 찾은 격자 칸마다 가장 많은 색으로 다시 찍기 */
+  function gridDownsample(d, w, h, g) {
+    const sx = ((g.ox % g.px) + g.px) % g.px, sy = ((g.oy % g.py) + g.py) % g.py;
+    const cols = Math.floor((w - sx) / g.px), rows = Math.floor((h - sy) / g.py);
+    // 시작점 앞의 자투리 칸도 포함
+    const x0 = sx - g.px, y0 = sy - g.py, W = cols + 1, H = rows + 1;
+    const out = new Uint8ClampedArray(W * H * 4);
+    for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
+      const xs = x0 + X * g.px, ys = y0 + Y * g.py;
+      const cnt = new Map(); let opq = 0, tot = 0;
+      for (let y = Math.ceil(ys + g.py * 0.25); y < ys + g.py * 0.75; y++) for (let x = Math.ceil(xs + g.px * 0.25); x < xs + g.px * 0.75; x++) {
+        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        const i = (y * w + x) * 4; tot++;
+        if (d[i + 3] < 128) continue; opq++;
+        const key = (d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | (d[i + 2] >> 3);
+        const e = cnt.get(key); if (e) e.n++; else cnt.set(key, { n: 1, i });
+      }
+      if (!tot || opq * 2 < tot || !cnt.size) continue;
+      let best = null; for (const e of cnt.values()) if (!best || e.n > best.n) best = e;
+      const t = (Y * W + X) * 4;
+      out[t] = d[best.i]; out[t + 1] = d[best.i + 1]; out[t + 2] = d[best.i + 2]; out[t + 3] = 255;
+    }
+    return { w: W, h: H, px: out };
+  }
+  /** 거의 같은 색(AI 그림의 미세한 얼룩)을 하나로 합침. 많이 쓰인 색이 대표색이 됨 */
+  function quantize(px, tol) {
+    tol = tol == null ? 36 : tol;
+    const cnt = new Map();
+    for (let i = 0; i < px.length; i += 4) {
+      if (px[i + 3] <= 16) continue;
+      const k = px[i] << 16 | px[i + 1] << 8 | px[i + 2];
+      cnt.set(k, (cnt.get(k) || 0) + 1);
+    }
+    const pal = [], map = new Map();
+    for (const [k] of [...cnt].sort((a, b) => b[1] - a[1])) {
+      const r = k >> 16, g = (k >> 8) & 255, b = k & 255;
+      let hit = null;
+      for (const p of pal) if (Math.abs(p[0] - r) + Math.abs(p[1] - g) + Math.abs(p[2] - b) <= tol) { hit = p; break; }
+      if (!hit) { hit = [r, g, b]; pal.push(hit); }
+      map.set(k, hit);
+    }
+    for (let i = 0; i < px.length; i += 4) {
+      if (px[i + 3] <= 16) { px[i + 3] = 0; continue; }
+      const p = map.get(px[i] << 16 | px[i + 1] << 8 | px[i + 2]);
+      px[i] = p[0]; px[i + 1] = p[1]; px[i + 2] = p[2]; px[i + 3] = 255;
+    }
+    return { px, colors: pal.length };
+  }
+  /** 투명 여백을 잘라내고 margin 만큼만 남김 */
+  function trim(px, w, h, margin) {
+    margin = margin == null ? 1 : margin;
+    let x0 = w, x1 = -1, y0 = h, y1 = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3] > 16) {
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    if (x1 < 0) return { w, h, px };
+    const W = x1 - x0 + 1 + margin * 2, H = y1 - y0 + 1 + margin * 2, out = new Uint8ClampedArray(W * H * 4);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const s = (y * w + x) * 4, t = ((y - y0 + margin) * W + x - x0 + margin) * 4;
+      out[t] = px[s]; out[t + 1] = px[s + 1]; out[t + 2] = px[s + 2]; out[t + 3] = px[s + 3];
+    }
+    return { w: W, h: H, px: out };
+  }
   /** 블록마다 가장 많은 색으로 축소 (AI가 그린 '도트풍' 이미지용) */
   function downsample(d, w, h, outW, outH) {
     const out = new Uint8ClampedArray(outW * outH * 4), bx = w / outW, by = h / outH;
@@ -591,6 +708,6 @@
     version: '2.0.0', ROLES, COLORS, TEMPLATES, ACTIONS,
     createRig, addPart, removePart, touch, bboxes, contentBox, defaultPivot, refreshPivots, autoSplit,
     poseAt, renderPose, bake, bakeAll, sheet,
-    detectScale, downsample, removeBackground, serialize, deserialize
+    detectScale, detectGrid, gridDownsample, downsample, removeBackground, trim, quantize, serialize, deserialize
   };
 });
