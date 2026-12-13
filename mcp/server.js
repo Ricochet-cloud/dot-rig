@@ -130,15 +130,17 @@ function applyProps(rig, p, o) {
 }
 function fixOutline(rig) {
   const { w, h } = rig, dark = k => rig.px[k * 4] + rig.px[k * 4 + 1] + rig.px[k * 4 + 2] < 120;
+  // 눈은 원래 어두운 색이라 외곽선으로 오해받기 쉬움 → 눈 픽셀은 옮기지도, 눈으로 끌어오지도 않음
+  const eye = new Set(rig.parts.map((p, i) => p.role === 'eye' ? i : -1).filter(i => i >= 0));
   let changed = 0;
   for (let it = 0; it < 2; it++) {
     const nm = rig.mask.slice();
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const k = y * w + x; if (rig.mask[k] < 0 || !dark(k)) continue;
+      const k = y * w + x; if (rig.mask[k] < 0 || !dark(k) || eye.has(rig.mask[k])) continue;
       const seen = new Set();
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
-        const j = Y * w + X; if (rig.mask[j] >= 0 && !dark(j)) seen.add(rig.mask[j]);
+        const j = Y * w + X; if (rig.mask[j] >= 0 && !dark(j) && !eye.has(rig.mask[j])) seen.add(rig.mask[j]);
       }
       if (seen.size === 1) { const v = [...seen][0]; if (nm[k] !== v) { nm[k] = v; changed++; } }
     }
@@ -219,11 +221,12 @@ server.registerTool('dotrig_import', {
     facing: z.enum(['right', 'left']).optional().describe('옆모습일 때 보는 방향 (기본 right)'),
     size: z.number().int().min(16).max(192).optional().describe('긴 쪽 픽셀 수를 직접 정할 때(여백 포함 원본 기준). 진화 단계 크기 차이를 지키려면 비워 두거나 height를 쓸 것'),
     height: z.number().int().min(8).max(180).optional().describe('펫 그림 자체의 키(여백 제외, px). 진화 단계마다 다르게 주면 크기 차이가 확실해짐. 예: 1단 28, 2단 40, 3단 56'),
-    removeBackground: z.boolean().optional().describe('테두리와 이어진 배경 지우기 (기본 true)')
+    removeBackground: z.boolean().optional().describe('테두리와 이어진 배경 지우기 (기본 true)'),
+    colorTolerance: z.number().int().min(0).max(120).optional().describe('비슷한 색 합치기 정도 (RGB 차이 합, 기본 24, 0이면 안 합침). 하이라이트가 사라지면 낮추고, 얼룩이 많으면 높임')
   }
 }, async a => {
   const img = readImage(a.image);
-  const out = R.prepareImage(img.data, img.w, img.h, { size: a.size, height: a.height, removeBackground: a.removeBackground }), how = out.how;
+  const out = R.prepareImage(img.data, img.w, img.h, { size: a.size, height: a.height, removeBackground: a.removeBackground, colorTolerance: a.colorTolerance }), how = out.how;
   const rig = R.createRig(out.w, out.h, out.px);
   R.autoSplit(rig, a.template, { facing: a.facing === 'left' ? -1 : 1 });
   rig.name = a.name;
@@ -242,11 +245,12 @@ server.registerTool('dotrig_import_sheet', {
     templates: z.array(z.enum(Object.keys(R.TEMPLATES))).optional().describe('마리별 템플릿 (왼쪽부터). 하나만 주면 전부 같은 템플릿. 기본 free'),
     facing: z.enum(['right', 'left']).optional(),
     cuts: z.array(z.number().int()).optional().describe('마리끼리 붙어 있을 때 원본 그림 기준 가로 자를 위치(px)'),
-    removeBackground: z.boolean().optional()
+    removeBackground: z.boolean().optional(),
+    colorTolerance: z.number().int().min(0).max(120).optional().describe('비슷한 색 합치기 정도 (기본 24, 0이면 안 합침). 깔끔한 정수배 도트면 자동으로 안 합침')
   }
 }, async a => {
   const img = readImage(a.image), n = a.count || 3;
-  const pieces = R.prepareSheet(img.data, img.w, img.h, { count: a.cuts ? undefined : n, cuts: a.cuts, removeBackground: a.removeBackground });
+  const pieces = R.prepareSheet(img.data, img.w, img.h, { count: a.cuts ? undefined : n, cuts: a.cuts, removeBackground: a.removeBackground, colorTolerance: a.colorTolerance });
   const tpls = a.templates && a.templates.length ? a.templates : ['free'];
   const content = [], lines = [];
   pieces.forEach((q, i) => {

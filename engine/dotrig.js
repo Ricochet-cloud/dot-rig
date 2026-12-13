@@ -115,9 +115,32 @@
       default: return { x: cx, y: b.y0 + 0.5 }; // 팔·다리: 위쪽 가운데
     }
   }
+  /**
+   * 부모(다리처럼 부모가 없으면 몸통)와 맞닿은 픽셀들의 가운데 = 실제 이음새(목, 꼬리 뿌리, 팔꿈치 …).
+   * 맞닿은 곳이 없으면 null.
+   */
+  function contactPoint(rig, i) {
+    const p = rig.parts[i];
+    let j = p.parent ? rig.parts.findIndex(q => q.id === p.parent) : rig.parts.findIndex(q => q.role === 'body');
+    if (j < 0 || j === i) return null;
+    const { w, h, mask } = rig; let sx = 0, sy = 0, n = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const k = y * w + x; if (mask[k] !== i) continue;
+      if ((x > 0 && mask[k - 1] === j) || (x < w - 1 && mask[k + 1] === j) || (y > 0 && mask[k - w] === j) || (y < h - 1 && mask[k + w] === j)) {
+        // 맞닿은 칸과 부모 칸 사이 경계에 점을 둠
+        sx += x + 0.5; sy += y + 0.5; n++;
+      }
+    }
+    return n ? { x: Math.round(sx / n * 2) / 2, y: Math.round(sy / n * 2) / 2 } : null;
+  }
   function refreshPivots(rig) {
     const bb = bboxes(rig);
-    rig.parts.forEach((p, i) => { if (p.pivotAuto && bb[i]) p.pivot = defaultPivot(rig, p, bb[i]); });
+    rig.parts.forEach((p, i) => {
+      if (!p.pivotAuto || !bb[i]) return;
+      // 머리·귀·꼬리·날개·팔다리 아래 마디는 부모와 이어진 곳이 관절. 팔·다리 윗마디는 위쪽 가운데(어깨·골반)가 더 자연스러움.
+      const c = ['head', 'ear', 'tail', 'wing', 'forearm', 'shin'].includes(p.role) ? contactPoint(rig, i) : null;
+      p.pivot = c || defaultPivot(rig, p, bb[i]);
+    });
   }
 
   /* ---------- 자동 나누기 ---------- */
@@ -176,7 +199,23 @@
     const upperH = legTop - y0;
 
     // 다리 (+무릎 2단)
-    const legs = legTop <= y1 ? components(rig, (x, y) => y >= legTop && op(x, y)).filter(c => c.pts.length >= 2).sort((a, b) => a.cx - b.cx) : [];
+    let legs = legTop <= y1 ? components(rig, (x, y) => y >= legTop && op(x, y)).filter(c => c.pts.length >= 2).sort((a, b) => a.cx - b.cx) : [];
+    // 옆모습에서 앞다리 두 개(뒷다리 두 개)가 붙어서 한 덩어리로 잡히는 경우: 발 쪽(다리 영역 아래 절반)의 세로 빈틈으로 다시 나눔
+    if (legs.length && template !== 'biped') {
+      const footTop = legTop + Math.floor((y1 + 1 - legTop) / 2), cols = [];
+      for (let x = x0; x <= x1; x++) { let has = false; for (let y = footTop; y <= y1 && !has; y++) has = op(x, y); cols.push(has); }
+      const runs = []; let s0 = -1;
+      cols.concat([false]).forEach((has, i) => { if (has && s0 < 0) s0 = i; if (!has && s0 >= 0) { runs.push([x0 + s0, x0 + i - 1]); s0 = -1; } });
+      if (runs.length > legs.length) {
+        const all = legs.flatMap(c => c.pts), groups = runs.map(() => []);
+        for (const k of all) {
+          const x = k % rig.w; let best = 0, bd = 1e9;
+          runs.forEach((r, gi) => { const dd = x < r[0] ? r[0] - x : x > r[1] ? x - r[1] : 0; if (dd < bd) { bd = dd; best = gi; } });
+          groups[best].push(k);
+        }
+        legs = groups.filter(g => g.length >= 2).map(pts => ({ pts, cx: pts.reduce((a, k) => a + k % rig.w, 0) / pts.length }));
+      }
+    }
     const addLimb = (pts, role, lower, props) => {
       const ys = pts.map(c => (c / rig.w) | 0), top = Math.min(...ys), bot = Math.max(...ys), hh = bot - top + 1;
       const i = addPart(rig, Object.assign({ role }, props));
@@ -847,14 +886,14 @@
    */
   function prepareImage(d, w, h, opts) {
     opts = opts || {};
-    let out, how, g = null;
+    let out, how, g = null, clean = false;
     const s = detectScale(d, w, h), fit = n => { const k = n / Math.max(w, h); const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k)); return { w: W, h: H, px: downsample(d, w, h, W, H) }; };
     if (opts.size) { out = fit(opts.size); how = `긴 쪽 ${opts.size}px로 줄였어요`; }
-    else if (s > 1) { out = { w: Math.floor(w / s), h: Math.floor(h / s) }; out.px = downsample(d, w, h, out.w, out.h); how = `${s}배로 키운 도트라 원래 크기로 줄였어요`; }
+    else if (s > 1) { out = { w: Math.floor(w / s), h: Math.floor(h / s) }; out.px = downsample(d, w, h, out.w, out.h); how = `${s}배로 키운 도트라 원래 크기로 줄였어요`; clean = true; }
     else if (Math.max(w, h) > 160 && (g = detectGrid(d, w, h))) { out = gridDownsample(d, w, h, g); how = `그림 속 도트 한 칸(약 ${g.px.toFixed(1)}px)을 찾아 칸마다 한 픽셀로 다시 찍었어요`; }
     else if (Math.max(w, h) > 160) { out = fit(64); how = '도트 칸을 못 찾아서 64px로 줄였어요'; }
     else { out = { w, h, px: new Uint8ClampedArray(d) }; how = '원본 크기 그대로예요'; }
-    if (out.w !== w || out.h !== h) quantize(out.px, opts.colorTolerance == null ? 36 : opts.colorTolerance);
+    if (!clean && (out.w !== w || out.h !== h) && opts.colorTolerance !== 0) quantize(out.px, opts.colorTolerance == null ? 24 : opts.colorTolerance);
     // 칸을 절반 크기로 잘못 찾았으면 결과가 다시 정수배 도트가 됨 → 한 번 더 줄임
     if (g) {
       const s2 = detectScale(out.px, out.w, out.h);
@@ -933,6 +972,12 @@
     const raw = new Uint8ClampedArray(d);
     if (opts.removeBackground !== false) removeBackground(raw, w, h, 40);
     const pieces = splitSheet(raw, w, h, { count: opts.count, cuts: opts.cuts, gap: opts.gap == null ? Math.max(12, Math.round(w / 100)) : opts.gap });
+    // 깔끔한 정수배 도트(모든 마리)면 격자 찾기 없이 그 배율로 줄이고 색은 그대로 둠
+    const inner = pieces.map(q => trim(q.px, q.w, q.h, 0)), scales = inner.map(q => detectScale(q.px, q.w, q.h));
+    if (scales.every(v => v > 1)) {
+      const S0 = scales.reduce(gcd);
+      if (S0 > 1) return inner.map((q, i) => { const W = Math.round(q.w / S0), H = Math.round(q.h / S0), t = trim(downsample(q.px, q.w, q.h, W, H), W, H, 2); return { w: t.w, h: t.h, px: t.px, how: `${i + 1}번: ${S0}배 도트를 원래 크기로` }; });
+    }
     const grids = pieces.map(q => detectGrid(q.px, q.w, q.h));
     const pitches = grids.filter(Boolean).map(g => (g.px + g.py) / 2);
     let how;
@@ -940,13 +985,13 @@
       // 격자를 못 찾으면 가장 큰 마리를 64px로 맞추는 같은 비율로 모두 축소
       const k = 64 / Math.max(...pieces.map(q => q.h));
       how = '도트 칸을 못 찾아서 같은 비율로 줄였어요';
-      return pieces.map(q => { const W = Math.max(1, Math.round(q.w * k)), H = Math.max(1, Math.round(q.h * k)), px = downsample(q.px, q.w, q.h, W, H); quantize(px, 36); const t = trim(px, W, H, 2); return { w: t.w, h: t.h, px: t.px, how }; });
+      return pieces.map(q => { const W = Math.max(1, Math.round(q.w * k)), H = Math.max(1, Math.round(q.h * k)), px = downsample(q.px, q.w, q.h, W, H); if (opts.colorTolerance !== 0) quantize(px, opts.colorTolerance == null ? 24 : opts.colorTolerance); const t = trim(px, W, H, 2); return { w: t.w, h: t.h, px: t.px, how }; });
     }
     const P = opts.pitch || Math.min(...pitches);
     return pieces.map((q, i) => {
       const g = detectGrid(q.px, q.w, q.h, { range: [P * 0.85, P * 1.15] }) || { px: P, py: P, ox: 0, oy: 0 };
       const r = gridDownsample(q.px, q.w, q.h, g);
-      quantize(r.px, opts.colorTolerance == null ? 36 : opts.colorTolerance);
+      if (opts.colorTolerance !== 0) quantize(r.px, opts.colorTolerance == null ? 24 : opts.colorTolerance);
       const t = trim(r.px, r.w, r.h, 2);
       return { w: t.w, h: t.h, px: t.px, how: `${i + 1}번: 도트 한 칸 약 ${g.px.toFixed(1)}px (공통 기준 ${P.toFixed(1)}px)` };
     });

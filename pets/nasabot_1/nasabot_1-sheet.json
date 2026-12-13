@@ -1,0 +1,42 @@
+{
+  "name": "nasabot_1",
+  "format": "dotrig-sheet",
+  "version": 2,
+  "frameWidth": 80,
+  "frameHeight": 80,
+  "scale": 1,
+  "anchor": {
+    "x": 40,
+    "y": 78
+  },
+  "actions": {
+    "idle": {
+      "row": 0,
+      "frames": 6,
+      "frameMs": 170,
+      "loop": true
+    },
+    "walk": {
+      "row": 1,
+      "frames": 8,
+      "frameMs": 100,
+      "loop": true
+    },
+    "happy": {
+      "row": 2,
+      "frames": 8,
+      "frameMs": 90,
+      "loop": true
+    },
+    "sleep": {
+      "row": 3,
+      "frames": 4,
+      "frameMs": 380,
+      "loop": true
+    }
+  },
+  "size": {
+    "width": 39,
+    "height": 57
+  }
+}
