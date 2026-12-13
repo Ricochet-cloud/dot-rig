@@ -279,6 +279,16 @@
     walk: {
       name: '걷기', frames: 8, ms: 100, fn(p, q, t, c) {
         const s = S(TAU * (t + c.ph));
+        if (c.whole && !c.slime) {
+          // 통째로: 다리만 움직이고, 몸 전체는 발 기준으로 좌우로 기우뚱 + 걸음마다 살짝 들썩
+          switch (p.role) {
+            case 'body': c.G.kx = S(TAU * t) * 1.5 * c.a / c.h; c.G.y = -Math.round(c.a * (0.5 - 0.5 * C(2 * TAU * t))); break;
+            case 'leg': if (c.small) q.y = s > 0.3 ? -c.a : 0; else q.r = -c.f * 20 * s; break;
+            case 'shin': if (!c.small) q.r = c.f * 24 * Math.max(0, S(TAU * (t + c.ph + 0.25))); break;
+            case 'tail': q.r = c.f * 8 * S(2 * TAU * t); break;
+          }
+          return;
+        }
         switch (p.role) {
           case 'body':
             if (c.slime) { c.G.y = -Math.round(2 * c.A * Math.max(0, S(TAU * t))); q.sy = 1 - 0.12 * C(TAU * t); q.sx = 2 - q.sy; }
@@ -296,6 +306,18 @@
     happy: {
       name: '신남 (점프)', frames: 8, ms: 90, fn(p, q, t, c) {
         const j = Math.max(0, S(TAU * t)), land = t >= 0.5 ? S(TAU * (t - 0.5)) : 0;
+        if (c.whole) {
+          // 통째로: 쪼그림 → 늘어나며 점프 → 꼭대기 → 떨어짐 → 착지 납작 → 복귀
+          const K = [[0, 0, 0], [0, -1, 0.6], [-0.5, 0.8, -0.4], [-1, 0.3, -0.2], [-1, 0, 0], [-0.5, 0.5, -0.3], [0, -1.1, 0.7], [0, -0.3, 0.2]];
+          const k = K[Math.floor(t * K.length + 1e-6) % K.length], sq = Math.min(0.12, Math.max(0.04, 6 / c.h));
+          switch (p.role) {
+            case 'body': c.G.y = Math.round(3 * c.A * k[0]); c.G.sy = 1 + sq * k[1]; c.G.sx = 1 + sq * k[2]; break;
+            case 'tail': q.r = c.f * 15 * S(2 * TAU * t); break;
+            case 'ear': q.r = -c.sd * 6 * j; break;
+            case 'wing': q.r = c.sd * 8 * S(2 * TAU * t); break;
+          }
+          return;
+        }
         switch (p.role) {
           case 'body': c.G.y = -Math.round(3 * c.A * j); q.sy = 1 - 0.14 * land; q.sx = 1 + 0.12 * land; break;
           case 'arm': q.r = c.sd * 45 * j; break;
@@ -349,8 +371,9 @@
     return R;
   }
 
-  function poseAt(rig, key, t, A) {
-    const act = ACTIONS[key], bb = bboxes(rig), G = { x: 0, y: 0, sx: 1, sy: 1 };
+  function poseAt(rig, key, t, A, style) {
+    const act = ACTIONS[key], bb = bboxes(rig), G = { x: 0, y: 0, sx: 1, sy: 1, kx: 0 };
+    const st = typeof style === 'object' && style ? (style[key] || 'whole') : (style || 'whole');
     const cbx = contentBox(rig), breath = Math.min(0.07, Math.max(0.015, 1.6 / (cbx ? cbx.h : rig.h)));
     const byId = Object.fromEntries(rig.parts.map((p, i) => [p.id, i]));
     const P = rig.parts.map(() => ({ x: 0, y: 0, r: 0, sx: 1, sy: 1, close: 0 }));
@@ -361,7 +384,7 @@
       const b = bb[ref], refRole = rig.parts[ref].role;
       const small = !b || (b.y1 - b.y0 + 1) < 8 || (rig.view === 'front' && (refRole === 'leg' || refRole === 'arm'));
       act.fn(p, P[i], t, {
-        A, a: Math.max(1, Math.round(A / 2)), breath, G, f: rig.facing, big: !!(bb[i] && bb[i].y1 - bb[i].y0 + 1 >= 16), sd: p.side === 'R' ? -1 : 1, ph: phaseOf(rig, p), small,
+        A, a: Math.max(1, Math.round(A / 2)), breath, whole: st === 'whole', h: cbx ? cbx.h : rig.h, G, f: rig.facing, big: !!(bb[i] && bb[i].y1 - bb[i].y0 + 1 >= 16), sd: p.side === 'R' ? -1 : 1, ph: phaseOf(rig, p), small,
         side: rig.view === 'side', slime: rig.template === 'slime'
       });
       // 긴 날개·꼬리·귀는 끝이 너무 많이 휘둘리지 않게 각도를 줄임 (끝 이동량 기준)
@@ -436,7 +459,8 @@
     const cbx = contentBox(rig), gsx = pose.G.sx || 1, gsy = pose.G.sy || 1;
     // 전체 늘이기·누르기는 발(그림 바닥 가운데)을 기준으로
     const ancX = cbx ? (cbx.x0 + cbx.x1 + 1) / 2 : rig.w / 2, ancY = cbx ? cbx.y1 + 1 : rig.h;
-    const att = [], world = [], G = [gsx, 0, 0, gsy, pose.G.x + ancX - gsx * ancX, pose.G.y + ancY - gsy * ancY];
+    const gk = pose.G.kx || 0;
+    const att = [], world = [], G = [gsx, 0, gk, gsy, pose.G.x + ancX - gsx * ancX - gk * ancY, pose.G.y + ancY - gsy * ancY];
     const attach = (i, depth) => {
       if (att[i]) return att[i];
       const p = rig.parts[i], par = p.parent != null ? byId[p.parent] : undefined;
@@ -577,7 +601,7 @@
     const still = rig.parts.map(() => ({ x: 0, y: 0, r: 0, sx: 1, sy: 1 }));
     const frames = [];
     for (let k = 0; k < n; k++) {
-      const pose = poseAt(rig, key, k / n, A), fr = renderPose(rig, pose, opts);
+      const pose = poseAt(rig, key, k / n, A, opts.style), fr = renderPose(rig, pose, opts);
       if (opts.fill !== false) fillHoles(fr, renderPose(rig, { G: pose.G, P: still }, opts), Math.max(2, A + 1));
       frames.push(fr);
     }

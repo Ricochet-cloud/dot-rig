@@ -107,6 +107,7 @@ pre{background:var(--stage);color:#e9e6f0;padding:10px;border-radius:8px;font-si
   <div class="stage"><canvas id="pv"></canvas></div>
   <div class="row">
     <select id="anim" aria-label="동작"></select>
+    <select id="style" aria-label="움직임 방식"><option value="whole">움직임: 통째로</option><option value="parts">움직임: 부위별</option></select>
     <select id="rot" aria-label="회전 방식"><option value="clean">회전: 깨끗하게 (RotSprite)</option><option value="nearest">회전: 단순</option></select>
     <button id="play">일시정지</button>
   </div>
@@ -265,7 +266,7 @@ $('detail').addEventListener('click',e=>{const p=rig.parts[sel],b=e.target.close
 /* ---- 미리보기 ---- */
 function toCanvas(fr,z){const t=document.createElement('canvas');t.width=fr.width;t.height=fr.height;t.getContext('2d').putImageData(new ImageData(fr.data,fr.width,fr.height),0,0);
   if(z===1)return t;const c=document.createElement('canvas');c.width=fr.width*z;c.height=fr.height*z;const x=c.getContext('2d');x.imageSmoothingEnabled=false;x.drawImage(t,0,0,c.width,c.height);return c}
-function opts(){return{amp:+$('amp').value,rot:$('rot').value,speed:+$('spd').value}}
+function opts(){return{amp:+$('amp').value,rot:$('rot').value,speed:+$('spd').value,style:$('style').value}}
 function bakeNow(){
   if(!rig)return;baked=R.bake(rig,$('anim').value,opts());
   const f0=baked.frames[0],z=Math.max(1,Math.floor(Math.min((pv.parentElement.clientWidth-28)/f0.width,320/f0.height)));
@@ -281,7 +282,7 @@ function tick(){
   [...$('strip').children].forEach((c,i)=>c.style.outline=i===fi%baked.frames.length?'2px solid #ff4a1c':'none');
   if(playing)timer=setTimeout(()=>{fi++;tick()},baked.ms);
 }
-$('anim').onchange=$('rot').onchange=()=>{fi=0;bakeNow()};
+$('anim').onchange=$('rot').onchange=$('style').onchange=()=>{fi=0;bakeNow()};
 $('amp').oninput=()=>{$('ampv').textContent='×'+$('amp').value;bakeNow()};
 $('spd').oninput=()=>{$('spdv').textContent=(+$('spd').value).toFixed(1)+'×';if(baked)baked.ms=Math.round(R.ACTIONS[$('anim').value].ms/ +$('spd').value)};
 $('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'일시정지':'재생';tick()};

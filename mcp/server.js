@@ -206,7 +206,7 @@ const server = new McpServer({ name: 'dot-rig', version: '2.1.0' }, {
     '좌우 부위는 side L/R(옆모습이면 1번/2번), 네발 다리는 group front/back. 검은 외곽선은 fixOutline이 이웃 부위로 붙여 줌. ' +
     '눈(eye 역할, 머리나 몸통의 자식)을 따로 떼어 두면 대기에서 깜빡이고 잠·쓰다듬기에서 감김 — 슬라임처럼 부위가 하나뿐인 펫도 눈만은 떼어 줄 것.\n' +
     '진화 단계: 단계마다 이름을 따로(예: 여우_1, 여우_2) 만들고, import의 height로 키를 단계별로 다르게, bake의 cell로 칸 크기는 같게. ' +
-    '필요한 동작만 굽고 싶으면 bake의 actions (예: idle, walk, happy, sleep).'
+    '필요한 동작만 굽고 싶으면 bake의 actions (예: idle, walk, happy, sleep). 움직임 방식은 style: whole(기본, 통째로·틈 적음) / parts(부위를 크게).'
 });
 
 server.registerTool('dotrig_import', {
@@ -357,7 +357,9 @@ server.registerTool('dotrig_part', {
 const bakeOpts = {
   amp: z.number().int().min(1).max(3).optional().describe('움직임 크기 배수 (기본 1)'),
   rot: z.enum(['clean', 'nearest']).optional().describe('회전 방식 (기본 clean=RotSprite)'),
-  fill: z.boolean().optional().describe('움직여서 생긴 구멍 메우기 (기본 true)')
+  fill: z.boolean().optional().describe('움직여서 생긴 구멍 메우기 (기본 true)'),
+  style: z.union([z.enum(['whole', 'parts']), z.record(z.string(), z.enum(['whole', 'parts']))]).optional()
+    .describe("움직임 방식. whole(기본)=몸 전체를 늘이기·기울이기로 움직여 틈이 거의 없음(큰 몬스터 추천), parts=팔·날개 등 부위를 크게 휘두름. 동작별로 {\"walk\":\"parts\",\"happy\":\"whole\"}처럼도 가능")
 };
 
 server.registerTool('dotrig_preview', {
