@@ -121,6 +121,7 @@ pre{background:var(--stage);color:#e9e6f0;padding:10px;border-radius:8px;font-si
   <h2>3. 내보내기 <small>동작마다 한 줄씩 쌓인 시트</small></h2>
   <div class="row top">
     <select id="scale" aria-label="배율"><option value="1">1배</option><option value="2">2배</option><option value="4" selected>4배</option></select>
+    <select id="cell" aria-label="칸 크기"><option value="">칸: 펫에 맞춤</option><option>64</option><option>80</option><option>96</option><option>128</option><option>160</option></select>
     <button id="mk" class="go">시트 굽기</button>
     <button id="savePng">PNG 저장</button>
     <button id="saveJson">JSON 저장</button>
@@ -162,18 +163,9 @@ function importImage(img){
   lastImg=img;
   const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const x=c.getContext('2d');x.drawImage(img,0,0);
   let d=x.getImageData(0,0,c.width,c.height).data,w=c.width,h=c.height;
-  const t=+$('target').value,s=R.detectScale(d,w,h);
-  let ow,oh,msg,px,g;
-  if(t){const k=t/Math.max(w,h);ow=Math.max(1,Math.round(w*k));oh=Math.max(1,Math.round(h*k));px=R.downsample(d,w,h,ow,oh);msg=`긴 쪽을 ${t}px로 맞춰 불러왔어요.`}
-  else if(s>1){ow=Math.floor(w/s);oh=Math.floor(h/s);px=R.downsample(d,w,h,ow,oh);msg=`${s}배로 키운 도트라 원래 크기로 줄였어요.`}
-  else if(Math.max(w,h)>160&&(g=R.detectGrid(d,w,h))){const r=R.gridDownsample(d,w,h,g);ow=r.w;oh=r.h;px=r.px;msg=`그림 속 도트 한 칸(약 ${g.px.toFixed(1)}px)을 찾아서 칸마다 한 픽셀로 다시 찍었어요.`}
-  else if(Math.max(w,h)>160){const k=64/Math.max(w,h);ow=Math.round(w*k);oh=Math.round(h*k);px=R.downsample(d,w,h,ow,oh);msg='도트 칸을 못 찾아서 64px로 줄였어요. 크기를 직접 골라 봐도 돼요.'}
-  else{ow=w;oh=h;px=new Uint8ClampedArray(d);msg='원본 크기 그대로 불러왔어요.'}
-  if(w!==ow||h!==oh)R.quantize(px,36);
-  if($('bg').checked)px=R.removeBackground(px,ow,oh,40);
-  const tr=R.trim(px,ow,oh,2);ow=tr.w;oh=tr.h;px=tr.px;
+  const r=R.prepareImage(d,w,h,{size:+$('target').value,removeBackground:$('bg').checked});
+  let ow=r.w,oh=r.h,px=r.px,msg=r.how+` (${ow}×${oh}px)`;
   if(ow>192||oh>192){hint(`${ow}×${oh}px라 너무 커요. 크기를 96이나 128로 골라 주세요.`);return}
-  msg+=` (${ow}×${oh}px)`;
   rig=R.createRig(ow,oh,px);R.autoSplit(rig,$('tpl').value,{facing:+$('facing').value});sel=0;hist=[];$('sample').value='';
   changed(true);hint(msg+' 부위가 어긋난 곳은 칠해서 고쳐 주세요.');
 }
@@ -298,7 +290,9 @@ $('strip').addEventListener('click',e=>{const i=[...$('strip').children].indexOf
 /* ---- 내보내기 ---- */
 function download(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 function makeSheet(){
-  if(!rig)return null;const b=R.bakeAll(rig,opts()),s=R.sheet(b,+$('scale').value);
+  if(!rig)return null;let b;const cs=+$('cell').value;
+  try{b=R.bakeAll(rig,Object.assign(opts(),cs?{cell:[cs,cs]}:{}))}catch(e){hint(e.message);return null}
+  const s=R.sheet(b,+$('scale').value);
   const c=document.createElement('canvas');c.width=s.width;c.height=s.height;c.getContext('2d').putImageData(new ImageData(s.data,s.width,s.height),0,0);
   sheetOut={canvas:c,meta:s.meta};
   $('sheet').innerHTML=`<img alt="모든 동작 스프라이트 시트" src="${c.toDataURL('image/png')}">`;

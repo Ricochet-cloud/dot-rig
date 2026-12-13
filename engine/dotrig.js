@@ -17,7 +17,7 @@
   const ROLES = {
     body: '몸통', head: '머리', ear: '귀', tail: '꼬리',
     arm: '팔 (위)', forearm: '팔 (아래)', leg: '다리 (위)', shin: '다리 (아래)',
-    wing: '날개', extra: '장식 (고정)'
+    wing: '날개', eye: '눈 (감기)', extra: '장식 (고정)'
   };
   const COLORS = ['#ffb000', '#ff4f6d', '#2fb5ff', '#7a6bff', '#22c48a', '#e070ff', '#ff8a3d', '#00c2c7', '#b7d433', '#ff6fb5', '#5f8cff', '#c9a227'];
 
@@ -43,12 +43,25 @@
 
   function addPart(rig, props) {
     const i = rig.parts.length;
+    // 이름은 겹치지 않게 (MCP 등에서 이름으로 부위를 찾음)
+    let nm = props.name || ROLES[props.role] || '부위';
+    if (rig.parts.some(q => q.name === nm)) { let k = 2; while (rig.parts.some(q => q.name === nm + ' ' + k)) k++; nm = nm + ' ' + k; }
+    props = Object.assign({}, props, { name: nm });
     rig.parts.push(Object.assign({
       id: 'p' + (++rig._seq), name: ROLES[props.role] || '부위', role: 'extra', side: '', group: '',
-      parent: null, pivot: { x: 0, y: 0 }, pivotAuto: true, z: 0, color: COLORS[i % COLORS.length]
+      parent: null, pivot: { x: 0, y: 0 }, pivotAuto: true, z: 0, color: freeColor(rig)
     }, props));
     touch(rig);
     return i;
+  }
+
+  // 다른 부위와 겹치지 않는 표시 색
+  function freeColor(rig) {
+    const used = new Set(rig.parts.map(p => p.color));
+    const c = COLORS.find(c => !used.has(c));
+    if (c) return c;
+    const hue = (rig.parts.length * 137.5) % 360, f = n => { const k = (n + hue / 30) % 12, a = 0.85 * Math.min(0.55, 1 - 0.55); return Math.round(255 * (0.55 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+    return '#' + [f(0), f(8), f(4)].map(v => v.toString(16).padStart(2, '0')).join('');
   }
 
   function removePart(rig, i) {
@@ -255,6 +268,7 @@
           case 'tail': q.r = c.f * 10 * S(TAU * t); break;
           case 'ear': q.r = t >= 0.5 && t < 0.67 ? -c.sd * 12 : 0; break;
           case 'wing': q.r = c.sd * 6 * S(TAU * t); break;
+          case 'eye': q.close = t >= 0.8 ? 1 : 0; break; // 마지막 프레임에 깜빡
         }
       }
     },
@@ -295,6 +309,7 @@
           case 'head': if (c.side) q.r = c.f * (12 + 3 * S(TAU * t)); else if (c.big) q.r = 8; break;
           case 'ear': q.r = c.sd * 10; break;
           case 'tail': q.r = c.f * 6; break;
+          case 'eye': q.close = 1; break;
         }
       }
     },
@@ -317,6 +332,7 @@
           case 'ear': q.r = -c.sd * 14 * a; break;
           case 'tail': q.r = c.f * 30 * S(3 * TAU * t); break;
           case 'wing': q.r = c.sd * 15 * a; break;
+          case 'eye': q.close = a > 0.3 ? 1 : 0; break;
         }
       }
     }
@@ -332,7 +348,7 @@
   function poseAt(rig, key, t, A) {
     const act = ACTIONS[key], bb = bboxes(rig), G = { x: 0, y: 0 };
     const byId = Object.fromEntries(rig.parts.map((p, i) => [p.id, i]));
-    const P = rig.parts.map(() => ({ x: 0, y: 0, r: 0, sx: 1, sy: 1 }));
+    const P = rig.parts.map(() => ({ x: 0, y: 0, r: 0, sx: 1, sy: 1, close: 0 }));
     rig.parts.forEach((p, i) => {
       // 팔·다리 아래 마디는 윗마디 크기로 판단
       let ref = i;
@@ -433,6 +449,7 @@
     for (const i of order) {
       const b = bb[i]; if (!b) continue;
       const M = wm(i);
+      if (pose.P[i].close) { drawClosedEye(rig, i, b, M, put); continue; }
       const ident = Math.abs(M[0] - 1) < 1e-6 && Math.abs(M[3] - 1) < 1e-6 && Math.abs(M[1]) < 1e-6 && Math.abs(M[2]) < 1e-6;
       if (ident) {
         const ox = Math.round(M[4]), oy = Math.round(M[5]);
@@ -467,20 +484,132 @@
     return { width: OW, height: OH, data: out };
   }
 
+  /**
+   * 빈자리 메우기: 부위가 움직여서 생긴 구멍을 주변 색으로 채움.
+   * 조건 = 기본자세(같은 전체 이동)에서는 그림이 있던 칸 + 지금은 비었음 + 상하좌우 r칸 안에 모두 그림이 있음(둘러싸인 구멍).
+   * 바깥으로 열린 빈칸(진짜 배경)은 건드리지 않음.
+   */
+  function fillHoles(fr, rest, r) {
+    const { width: W, height: H, data: d } = fr, rd = rest.data, todo = [];
+    const dark = i => d[i] + d[i + 1] + d[i + 2] < 120;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      if (d[i + 3] || !rd[i + 3]) continue;
+      const found = [];
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        for (let k = 1; k <= r; k++) {
+          const X = x + dx * k, Y = y + dy * k;
+          if (X < 0 || Y < 0 || X >= W || Y >= H) break;
+          const j = (Y * W + X) * 4;
+          if (d[j + 3]) { found.push(j); break; }
+        }
+      }
+      if (found.length < 4) continue;
+      // 외곽선(어두운 색)보다 안쪽 색을 우선, 가장 많이 나온 색
+      const pool = found.filter(j => !dark(j)), use = pool.length ? pool : found, cnt = new Map();
+      for (const j of use) { const k = d[j] << 16 | d[j + 1] << 8 | d[j + 2]; cnt.set(k, (cnt.get(k) || 0) + 1); }
+      let bk = 0, bn = -1; for (const [k, n] of cnt) if (n > bn) { bn = n; bk = k; }
+      todo.push(i, bk);
+    }
+    for (let t = 0; t < todo.length; t += 2) {
+      const i = todo[t], k = todo[t + 1];
+      d[i] = k >> 16; d[i + 1] = (k >> 8) & 255; d[i + 2] = k & 255; d[i + 3] = 255;
+    }
+    return todo.length / 2;
+  }
+
+  /**
+   * 감은 눈: 눈 자리를 주변 피부색으로 덮고, 눈의 가장 어두운 색으로 가로줄 하나를 그림.
+   * (따로 그림을 그리지 않아도 잠·쓰다듬기에서 눈이 감김)
+   */
+  function eyeInfo(rig, i, b) {
+    const key = '_eye' + i;
+    if (rig[key] && rig[key].rev === rig._rev) return rig[key];
+    const { w, h } = rig, cnt = new Map();
+    let dark = null, dl = 1e9;
+    for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) {
+      const k = y * w + x; if (rig.mask[k] !== i) continue;
+      const l = rig.px[k * 4] + rig.px[k * 4 + 1] + rig.px[k * 4 + 2];
+      if (l < dl) { dl = l; dark = [rig.px[k * 4], rig.px[k * 4 + 1], rig.px[k * 4 + 2]]; }
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
+        const j = Y * w + X; if (rig.mask[j] === i || rig.mask[j] < 0 || rig.px[j * 4 + 3] <= 16) continue;
+        if (rig.px[j * 4] + rig.px[j * 4 + 1] + rig.px[j * 4 + 2] < 120) continue;
+        const c = rig.px[j * 4] << 16 | rig.px[j * 4 + 1] << 8 | rig.px[j * 4 + 2];
+        cnt.set(c, (cnt.get(c) || 0) + 1);
+      }
+    }
+    let skin = null, n = -1; for (const [c, m] of cnt) if (m > n) { n = m; skin = [c >> 16, (c >> 8) & 255, c & 255]; }
+    return (rig[key] = { rev: rig._rev, dark: dark || [0, 0, 0], skin });
+  }
+  function drawClosedEye(rig, i, b, M, put) {
+    const e = eyeInfo(rig, i, b), row = Math.round(b.y0 + (b.y1 - b.y0) * 0.6);
+    const tp = (x, y) => [Math.round(M[0] * (x + 0.5) + M[2] * (y + 0.5) + M[4] - 0.5), Math.round(M[1] * (x + 0.5) + M[3] * (y + 0.5) + M[5] - 0.5)];
+    const cols = new Set();
+    for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) {
+      if (rig.mask[y * rig.w + x] !== i) continue;
+      cols.add(x);
+      if (e.skin) { const [X, Y] = tp(x, y); put(X, Y, e.skin[0], e.skin[1], e.skin[2], 255); }
+    }
+    // 눈 하나(이어진 열)가 3칸보다 좁으면 양옆으로 1칸씩 늘려서 '감은 눈'처럼 보이게
+    const xs = [...cols].sort((p, q) => p - q), line = new Set();
+    for (let k = 0; k < xs.length;) {
+      let j = k; while (j + 1 < xs.length && xs[j + 1] === xs[j] + 1) j++;
+      const ext = xs[j] - xs[k] + 1 < 3 ? 1 : 0;
+      for (let x = xs[k] - ext; x <= xs[j] + ext; x++) line.add(x);
+      k = j + 1;
+    }
+    for (const x of line) { const [X, Y] = tp(x, row); put(X, Y, e.dark[0], e.dark[1], e.dark[2], 255); }
+  }
+
   function bake(rig, key, opts) {
     opts = opts || {};
     refreshPivots(rig);
     const act = ACTIONS[key], A = ampOf(rig, opts.amp), n = opts.frames || act.frames;
+    const still = rig.parts.map(() => ({ x: 0, y: 0, r: 0, sx: 1, sy: 1 }));
     const frames = [];
-    for (let k = 0; k < n; k++) frames.push(renderPose(rig, poseAt(rig, key, k / n, A), opts));
+    for (let k = 0; k < n; k++) {
+      const pose = poseAt(rig, key, k / n, A), fr = renderPose(rig, pose, opts);
+      if (opts.fill !== false) fillHoles(fr, renderPose(rig, { G: pose.G, P: still }, opts), Math.max(2, A + 1));
+      frames.push(fr);
+    }
     return { key, name: act.name, frames, ms: Math.round(act.ms / (opts.speed || 1)), loop: true };
   }
 
+  /**
+   * opts.cell = [가로, 세로]를 주면 모든 프레임을 같은 크기 칸에 넣음.
+   * 발(리그 바닥 가운데)을 칸 바닥에서 opts.footMargin(기본 2)칸 위, 가로 가운데에 맞춤 → 진화 단계끼리 칸이 같아짐.
+   * 펫이 칸보다 크면 필요한 최소 크기를 알려 주는 에러.
+   */
   function bakeAll(rig, opts) {
-    const keys = (opts && opts.actions) || Object.keys(ACTIONS);
+    opts = opts || {};
+    const keys = opts.actions || Object.keys(ACTIONS);
     const list = keys.map(k => bake(rig, k, opts));
-    const pad = padOf(rig);
-    return { frameW: rig.w + pad * 2, frameH: rig.h + pad * 2, pad, list };
+    const pad = padOf(rig), fw = rig.w + pad * 2, fh = rig.h + pad * 2;
+    const ax = Math.round(fw / 2), ay = fh - pad;
+    if (!opts.cell) return { frameW: fw, frameH: fh, pad, anchor: { x: ax, y: ay }, list };
+    const [cw, ch] = opts.cell, fm = opts.footMargin == null ? 2 : opts.footMargin;
+    // 모든 프레임에서 그림이 차지하는 범위 (발 기준)
+    let l = 1e9, r = -1e9, t = 1e9, btm = -1e9;
+    for (const a of list) for (const f of a.frames) for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) if (f.data[(y * fw + x) * 4 + 3]) {
+      l = Math.min(l, x - ax); r = Math.max(r, x - ax); t = Math.min(t, y - ay); btm = Math.max(btm, y - ay);
+    }
+    const cax = Math.floor(cw / 2), cay = ch - fm;
+    const fits = cax + l >= 0 && cax + r < cw && cay + t >= 0 && cay + btm < ch;
+    if (!fits) {
+      const needW = 2 * Math.max(-l, r + 1), needH = -t + Math.max(fm, btm + 1);
+      throw new Error(`칸 ${cw}×${ch}에 안 들어가요. 움직임까지 포함해서 최소 ${needW}×${needH}이 필요해요.`);
+    }
+    for (const a of list) a.frames = a.frames.map(f => {
+      const d = new Uint8ClampedArray(cw * ch * 4);
+      for (let y = 0; y < fh; y++) for (let x = 0; x < fw; x++) {
+        const s = (y * fw + x) * 4; if (!f.data[s + 3]) continue;
+        const X = x - ax + cax, Y = y - ay + cay, o = (Y * cw + X) * 4;
+        d[o] = f.data[s]; d[o + 1] = f.data[s + 1]; d[o + 2] = f.data[s + 2]; d[o + 3] = f.data[s + 3];
+      }
+      return { width: cw, height: ch, data: d };
+    });
+    return { frameW: cw, frameH: ch, pad: fm, anchor: { x: cax, y: cay }, list };
   }
 
   /** 동작별로 한 줄씩 쌓은 스프라이트 시트 + 게임용 메타데이터 */
@@ -500,7 +629,7 @@
     }));
     const meta = {
       format: 'dotrig-sheet', version: 2, frameWidth: fw, frameHeight: fh, scale,
-      anchor: { x: Math.round(baked.frameW / 2) * scale, y: (baked.frameH - baked.pad) * scale },
+      anchor: { x: baked.anchor.x * scale, y: baked.anchor.y * scale },
       actions: Object.fromEntries(baked.list.map((a, row) => [a.key, { row, frames: a.frames.length, frameMs: a.ms, loop: a.loop }]))
     };
     return { width: W, height: H, data, meta };
@@ -678,6 +807,37 @@
     return d;
   }
 
+  /**
+   * 그림 → 리그용 픽셀 (편집기·MCP 공용).
+   * size: 긴 쪽 픽셀 수 직접 지정(0/없음 = 자동). 자동이면 정수배 도트 → 원래 크기, 큰 AI 그림 → 도트 칸 찾기, 실패하면 64px.
+   */
+  function prepareImage(d, w, h, opts) {
+    opts = opts || {};
+    let out, how, g = null;
+    const s = detectScale(d, w, h), fit = n => { const k = n / Math.max(w, h); const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k)); return { w: W, h: H, px: downsample(d, w, h, W, H) }; };
+    if (opts.size) { out = fit(opts.size); how = `긴 쪽 ${opts.size}px로 줄였어요`; }
+    else if (s > 1) { out = { w: Math.floor(w / s), h: Math.floor(h / s) }; out.px = downsample(d, w, h, out.w, out.h); how = `${s}배로 키운 도트라 원래 크기로 줄였어요`; }
+    else if (Math.max(w, h) > 160 && (g = detectGrid(d, w, h))) { out = gridDownsample(d, w, h, g); how = `그림 속 도트 한 칸(약 ${g.px.toFixed(1)}px)을 찾아 칸마다 한 픽셀로 다시 찍었어요`; }
+    else if (Math.max(w, h) > 160) { out = fit(64); how = '도트 칸을 못 찾아서 64px로 줄였어요'; }
+    else { out = { w, h, px: new Uint8ClampedArray(d) }; how = '원본 크기 그대로예요'; }
+    if (out.w !== w || out.h !== h) quantize(out.px, opts.colorTolerance == null ? 36 : opts.colorTolerance);
+    // 칸을 절반 크기로 잘못 찾았으면 결과가 다시 정수배 도트가 됨 → 한 번 더 줄임
+    if (g) {
+      const s2 = detectScale(out.px, out.w, out.h);
+      if (s2 > 1) { const W = Math.floor(out.w / s2), H = Math.floor(out.h / s2); out = { w: W, h: H, px: downsample(out.px, out.w, out.h, W, H) }; how += ` (${s2}배로 한 번 더 정리)`; }
+    }
+    if (opts.removeBackground !== false) removeBackground(out.px, out.w, out.h, 40);
+    out = trim(out.px, out.w, out.h, 2);
+    // 진화 단계별 크기: 그림 자체의 높이(여백 제외)를 opts.height px로 맞춤
+    if (opts.height && Math.abs(out.h - 4 - opts.height) > 0) {
+      const k = opts.height / (out.h - 4), W = Math.max(1, Math.round((out.w - 4) * k));
+      const inner = trim(out.px, out.w, out.h, 0), px = downsample(inner.px, inner.w, inner.h, W, opts.height);
+      out = trim(px, W, opts.height, 2);
+      how += ` → 키 ${opts.height}px로 맞춤`;
+    }
+    return { w: out.w, h: out.h, px: out.px, how };
+  }
+
   /* ---------- 저장 / 불러오기 ---------- */
   const toB64 = bytes => {
     if (typeof Buffer !== 'undefined') return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
@@ -707,7 +867,7 @@
   return {
     version: '2.0.0', ROLES, COLORS, TEMPLATES, ACTIONS,
     createRig, addPart, removePart, touch, bboxes, contentBox, defaultPivot, refreshPivots, autoSplit,
-    poseAt, renderPose, bake, bakeAll, sheet,
-    detectScale, detectGrid, gridDownsample, downsample, removeBackground, trim, quantize, serialize, deserialize
+    poseAt, renderPose, fillHoles, bake, bakeAll, sheet,
+    detectScale, detectGrid, gridDownsample, downsample, removeBackground, trim, quantize, prepareImage, serialize, deserialize
   };
 });

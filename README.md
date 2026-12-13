@@ -9,6 +9,9 @@
 index.html          편집기 (브라우저에서 바로 열기)
 engine/dotrig.js    엔진 — DOM 없음, 브라우저·Node 겸용 (나중에 MCP 서버가 그대로 씀)
 engine/samples.js   샘플 도안 (고양이·사람·슬라임)
+mcp/server.js       MCP 서버 (Claude가 그림 보고 부위 나누기 → 굽기)
+pets/               MCP로 만든 펫 (펫마다 폴더: 리그·시트·JSON·GIF·원본)
+examples/pet1/      예제 펫
 ```
 
 ## 엔진 핵심
@@ -19,7 +22,11 @@ engine/samples.js   샘플 도안 (고양이·사람·슬라임)
   동작은 역할에만 반응하므로 진화해서 몸 구조가 바뀌어도 같은 동작을 그대로 씀.
 - **동작**: 대기 · 걷기 · 신남(점프) · 잠 · 먹기 · 쓰다듬기 반응.
 - **회전**: Scale2x ×3(8배) 후 샘플링하는 RotSprite 방식. 작은 팔다리(8px 미만)는 회전 대신 1px 이동.
-- **가져오기**: 정수배 도트 자동 축소, AI가 그린 도트풍 이미지는 블록별 최빈색으로 축소, 테두리 배경 제거.
+- **가져오기**: 정수배 도트 자동 축소, AI가 그린 도트풍 이미지는 실제 도트 칸을 찾아 다시 찍기, 비슷한 색 합치기, 테두리 배경 제거, 여백 자르기.
+- **빈자리 메우기**: 부위가 움직여서 생긴 구멍(둘러싸인 빈칸)을 주변 색으로 채움.
+- **눈 감기**: `eye` 역할 부위는 대기에서 깜빡, 잠·쓰다듬기에서 감김 (주변 피부색으로 덮고 가로줄). 그림을 따로 안 그려도 됨.
+- **칸 크기 고정**: `cell: [80, 80]` → 모든 프레임이 같은 칸, 발이 칸 바닥 가운데. 진화 단계끼리 같은 칸.
+- **키 맞추기**: 가져올 때 `height`로 펫 그림 키(px)를 단계별로 지정 (예: 1단 28 · 2단 40 · 3단 56).
 
 ## 사용 (Node)
 
@@ -32,8 +39,48 @@ const sheet = R.sheet(R.bakeAll(rig, { amp: 1 }), 4); // { width, height, data, 
 
 `meta.actions.<동작>.row` 줄에 `frames`개 프레임이 `frameMs` 간격으로 있음. `meta.anchor`는 발 위치.
 
+## MCP 서버
+
+설치 (한 번):
+
+```powershell
+cd C:\My_Project_Pri\TOOLS\dot-rig\mcp
+npm install
+```
+
+Claude 데스크톱 앱 → 설정 → 개발자 → 설정 편집(`%APPDATA%\Claude\claude_desktop_config.json`)에 추가 후 앱 완전히 껐다 켜기:
+
+```json
+{
+  "mcpServers": {
+    "dot-rig": {
+      "command": "node",
+      "args": ["C:\\My_Project_Pri\\TOOLS\\dot-rig\\mcp\\server.js"]
+    }
+  }
+}
+```
+
+저장 위치를 바꾸려면 `"env": { "DOTRIG_HOME": "다른 폴더" }`.
+
+| 도구 | 하는 일 |
+|---|---|
+| `dotrig_import` | 그림 → 리그 (도트 칸 찾기·배경 제거·자동 나누기), 좌표 격자 그림 반환 |
+| `dotrig_view` | 원본 + 부위 색 그림, 부위 목록, 주요 색 |
+| `dotrig_assign` | 사각형·색·씨앗·기존 부위 조건으로 픽셀을 부위에 넣기, 새 부위 만들기 |
+| `dotrig_part` | 부위 이름·역할·부모·z·관절 바꾸기, 합치기, 지우기 |
+| `dotrig_preview` | 동작 프레임 그림으로 확인 |
+| `dotrig_bake` | `<이름>-sheet.png` / `-sheet.json` / `-preview.gif` 저장 |
+| `dotrig_list` | 펫 목록, 템플릿·역할·동작 |
+
+채팅 예: "Downloads에 있는 펫.png를 '불꽃여우_1'로 키 28px로 가져와서 네발로 나누고, 눈 떼고, 80×80 칸에 대기·걷기·신남·잠만 구워줘"
+
+### 확장 파일로 설치 (Store판 Claude 앱 등 설정 파일 위치가 헷갈릴 때)
+
+`dist/dot-rig.mcpb` 더블클릭 → 설치. 엔진을 고치면 다시 묶어야 함.
+
 ## 다음 단계
 
-- MCP 서버로 감싸기 (`rig_from_image`, `edit_parts`, `bake_sheet` 같은 도구)
-- 표정 바꾸기(눈 감기·입 벌리기) 같은 그림 교체 부위
+- 입 벌리기 등 다른 표정, 직접 그린 표정 그림으로 바꾸기
 - 동작 추가 (공격·피격·진화 연출)
+- 2048 펫 플레이어 (시트 + JSON 재생)
