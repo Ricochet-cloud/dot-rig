@@ -410,10 +410,53 @@
     return R;
   }
 
-  function poseAt(rig, key, t, A, style) {
+  /**
+   * 몸 전체 움직임 종류 (style)
+   *  whole = 늘이기·누르기 / parts = 부위를 크게 / float = 둥실 떠다님 / hop = 통통 튐 / still = 몸은 그대로(깜빡·감은 눈만)
+   * 해당 동작에 없는 조합은 whole로 처리.
+   */
+  const MOTIONS = {
+    float: {
+      idle: (t, c) => { c.G.y = -Math.round(c.F * (0.5 - 0.5 * C(TAU * t))); },
+      walk: (t, c) => { c.G.y = -Math.round(c.F * 0.5 + c.F * 0.6 * (0.5 - 0.5 * C(2 * TAU * t))); c.G.kx = (c.f * 0.9 + 0.5 * S(TAU * t)) * c.a / c.h; },
+      happy: (t, c) => { c.G.y = -Math.round(c.F * 0.5 + 2.5 * c.A * Math.max(0, S(TAU * t))); c.G.kx = 0.7 * S(2 * TAU * t) * c.a / c.h; },
+      sleep: (t, c) => { c.G.y = -Math.round(c.F * 0.4 * (0.5 - 0.5 * C(TAU * t))); }
+    },
+    hop: {
+      walk: (t, c) => {
+        const u = (2 * t) % 1, air = S(Math.PI * u), sq = Math.min(0.12, Math.max(0.04, 5 / c.h));
+        c.G.y = -Math.round(c.H * air);
+        if (u < 0.01) { c.G.sy = 1 - sq; c.G.sx = 1 + sq * 0.8; } else { c.G.sy = 1 + sq * 0.5 * air; c.G.sx = 1 - sq * 0.3 * air; }
+      },
+      happy: (t, c) => {
+        const u = (2 * t) % 1, air = S(Math.PI * u), sq = Math.min(0.12, Math.max(0.04, 5 / c.h));
+        c.G.y = -Math.round(c.H * 1.6 * air);
+        if (u < 0.01) { c.G.sy = 1 - sq; c.G.sx = 1 + sq; } else { c.G.sy = 1 + sq * 0.6 * air; c.G.sx = 1 - sq * 0.4 * air; }
+      }
+    },
+    still: { idle: () => {}, sleep: () => {}, walk: (t, c) => { c.G.y = -Math.round(c.a * (0.5 - 0.5 * C(2 * TAU * t))); } }
+  };
+  // float·hop·still일 때 몸통 말고 부위는 이렇게만 (틈이 거의 안 생기는 작은 움직임)
+  function lightParts(key, p, q, t, c, st) {
+    const fast = key === 'walk' || key === 'happy';
+    switch (p.role) {
+      case 'wing': q.r = st === 'still' ? 0 : c.sd * (fast ? 18 : 10) * S((fast ? 4 : 2) * TAU * t); break;
+      case 'tail': q.r = st === 'still' ? 0 : c.f * (fast ? 12 : 8) * S(2 * TAU * t); break;
+      case 'ear': q.r = key === 'idle' && t >= 0.5 && t < 0.67 ? -c.sd * 10 : 0; break;
+      case 'eye': q.close = key === 'sleep' ? 1 : key === 'idle' && t >= 0.8 ? 1 : 0; break;
+      case 'leg': if (st === 'still' && key === 'walk') { const s = S(TAU * (t + c.ph)); if (c.small) q.y = s > 0.3 ? -c.a : 0; else q.r = -c.f * 16 * s; } break;
+      case 'shin': if (st === 'still' && key === 'walk' && !c.small) q.r = c.f * 20 * Math.max(0, S(TAU * (t + c.ph + 0.25))); break;
+    }
+  }
+
+  function poseAt(rig, key, t, A, style, opts) {
+    opts = opts || {};
     const act = ACTIONS[key], bb = bboxes(rig), G = { x: 0, y: 0, sx: 1, sy: 1, kx: 0 };
-    const st = typeof style === 'object' && style ? (style[key] || 'whole') : (style || 'whole');
-    const cbx = contentBox(rig), breath = Math.min(0.07, Math.max(0.015, 1.6 / (cbx ? cbx.h : rig.h)));
+    let st = typeof style === 'object' && style ? (style[key] || style.default || 'whole') : (style || 'whole');
+    if ((st === 'float' || st === 'hop' || st === 'still') && !(MOTIONS[st][key])) st = 'whole';
+    const cb0 = contentBox(rig), fixedRows = Math.max(0, opts.fixedBottom | 0);
+    const cbx = cb0 && fixedRows ? Object.assign({}, cb0, { h: Math.max(4, cb0.h - fixedRows) }) : cb0;
+    const breath = Math.min(0.07, Math.max(0.015, 1.6 / (cbx ? cbx.h : rig.h)));
     const byId = Object.fromEntries(rig.parts.map((p, i) => [p.id, i]));
     const P = rig.parts.map(() => ({ x: 0, y: 0, r: 0, sx: 1, sy: 1, close: 0 }));
     rig.parts.forEach((p, i) => {
@@ -422,17 +465,23 @@
       if ((p.role === 'shin' || p.role === 'forearm') && p.parent && byId[p.parent] != null) ref = byId[p.parent];
       const b = bb[ref], refRole = rig.parts[ref].role;
       const small = !b || (b.y1 - b.y0 + 1) < 8 || (rig.view === 'front' && (refRole === 'leg' || refRole === 'arm'));
-      act.fn(p, P[i], t, {
-        A, a: Math.max(1, Math.round(A / 2)), breath, whole: st === 'whole', h: cbx ? cbx.h : rig.h, G, f: rig.facing, big: !!(bb[i] && bb[i].y1 - bb[i].y0 + 1 >= 16), sd: p.side === 'R' ? -1 : 1, ph: phaseOf(rig, p), small,
-        side: rig.view === 'side', slime: rig.template === 'slime'
-      });
+      const hh = cbx ? cbx.h : rig.h;
+      const c = {
+        A, a: Math.max(1, Math.round(A / 2)), breath, whole: st === 'whole', h: hh, G, f: rig.facing, big: !!(bb[i] && bb[i].y1 - bb[i].y0 + 1 >= 16), sd: p.side === 'R' ? -1 : 1, ph: phaseOf(rig, p), small,
+        side: rig.view === 'side', slime: rig.template === 'slime',
+        F: Math.max(2, Math.round(hh / 18)), H: Math.max(2, Math.round(hh / 9))
+      };
+      if (MOTIONS[st] && MOTIONS[st][key]) { if (p.role === 'body') MOTIONS[st][key](t, c); else lightParts(key, p, P[i], t, c, st); }
+      else act.fn(p, P[i], t, c);
       // 긴 날개·꼬리·귀는 끝이 너무 많이 휘둘리지 않게 각도를 줄임 (끝 이동량 기준)
       if (b && p.role !== 'head' && p.role !== 'body') {
         const len = Math.max(b.x1 - b.x0, b.y1 - b.y0) + 1;
         P[i].r *= Math.min(1, (p.role === 'wing' || p.role === 'tail' || p.role === 'ear' ? 32 : 40) / len);
       }
     });
-    return { G, P };
+    // 몸통 부위가 없으면(부위를 전부 다른 역할로 바꾼 경우) 전체 움직임을 여기서 적용
+    if (MOTIONS[st] && MOTIONS[st][key] && !rig.parts.some(p => p.role === 'body')) MOTIONS[st][key](t, { A, a: Math.max(1, Math.round(A / 2)), G, f: rig.facing, h: cbx ? cbx.h : rig.h, F: Math.max(2, Math.round((cbx ? cbx.h : rig.h) / 18)), H: Math.max(2, Math.round((cbx ? cbx.h : rig.h) / 9)) });
+    return { G, P, zzz: key === 'sleep' && opts.zzz !== false ? t : null, style: st };
   }
 
   /* ---------- 행렬 ---------- */
@@ -496,8 +545,10 @@
     // 자식은 부모의 이동·회전만 물려받고 늘이기·누르기는 안 받음 (얼굴이 찌그러지지 않게).
     // 대신 부모가 눌리면 자식 관절이 따라 내려가도록 위치만 맞춰 줌.
     const cbx = contentBox(rig), gsx = pose.G.sx || 1, gsy = pose.G.sy || 1;
-    // 전체 늘이기·누르기는 발(그림 바닥 가운데)을 기준으로
-    const ancX = cbx ? (cbx.x0 + cbx.x1 + 1) / 2 : rig.w / 2, ancY = cbx ? cbx.y1 + 1 : rig.h;
+    // 아래 N줄 고정(웅덩이·구름 받침 같은 바닥 소품): 그 줄은 움직이지 않고, 몸의 기준점은 소품 위쪽
+    const fixedRows = Math.max(0, opts.fixedBottom | 0), yFix = cbx && fixedRows ? cbx.y1 + 1 - fixedRows : 1e9;
+    // 전체 늘이기·누르기는 발(그림 바닥 가운데, 소품이 있으면 소품 윗선)을 기준으로
+    const ancX = cbx ? (cbx.x0 + cbx.x1 + 1) / 2 : rig.w / 2, ancY = cbx ? Math.min(cbx.y1 + 1, yFix) : rig.h;
     const gk = pose.G.kx || 0;
     const att = [], world = [], G = [gsx, 0, gk, gsy, pose.G.x + ancX - gsx * ancX - gk * ancY, pose.G.y + ancY - gsy * ancY];
     const attach = (i, depth) => {
@@ -552,7 +603,31 @@
         }
       }
     }
+    if (yFix < 1e9) for (let y = yFix; y < rig.h; y++) for (let x = 0; x < rig.w; x++) {
+      const k = y * rig.w + x; if (rig.px[k * 4 + 3] <= 16) continue;
+      put(x, y, rig.px[k * 4], rig.px[k * 4 + 1], rig.px[k * 4 + 2], rig.px[k * 4 + 3]);
+    }
+    if (pose.zzz != null && cbx) drawZzz(rig, pose, put);
     return { width: OW, height: OH, data: out };
+  }
+
+  /** 잠잘 때 머리 위로 떠오르는 z z Z (프레임마다 하나씩 늘어나며 올라감) */
+  const ZG = [['1111', '0010', '0100', '1111'], ['11111', '00010', '00100', '01000', '11111']];
+  function drawZzz(rig, pose, put) {
+    const bb = bboxes(rig), hi = rig.parts.findIndex(p => p.role === 'head'), cb = contentBox(rig);
+    const b = hi >= 0 && bb[hi] ? bb[hi] : cb;
+    const sc = cb.h >= 80 ? 2 : 1, n = Math.min(3, Math.floor(pose.zzz * 4) + 1), f = rig.facing >= 0 ? 1 : -1;
+    const bx = f > 0 ? b.x1 - Math.round((b.x1 - b.x0) * 0.1) : b.x0 + Math.round((b.x1 - b.x0) * 0.1), by = b.y0 + Math.round(pose.G.y || 0);
+    const ink = [255, 255, 255], line = [58, 53, 80];
+    for (let k = 0; k < n; k++) {
+      const g = ZG[k === 2 ? 1 : 0], gw = g[0].length * sc, gh = g.length * sc;
+      const ox = bx + f * (2 + k * 4) * sc - (f < 0 ? gw : 0), oy = by - (3 + k * 5) * sc - gh;
+      const on = (x, y) => y >= 0 && y < gh && x >= 0 && x < gw && g[(y / sc) | 0][(x / sc) | 0] === '1';
+      for (let y = -1; y <= gh; y++) for (let x = -1; x <= gw; x++) {
+        if (on(x, y)) put(ox + x, oy + y, ink[0], ink[1], ink[2], 255);
+        else if (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) put(ox + x, oy + y, line[0], line[1], line[2], 255);
+      }
+    }
   }
 
   /**
@@ -640,7 +715,7 @@
     const still = rig.parts.map(() => ({ x: 0, y: 0, r: 0, sx: 1, sy: 1 }));
     const frames = [];
     for (let k = 0; k < n; k++) {
-      const pose = poseAt(rig, key, k / n, A, opts.style), fr = renderPose(rig, pose, opts);
+      const pose = poseAt(rig, key, k / n, A, opts.style, opts), fr = renderPose(rig, pose, opts);
       if (opts.fill !== false) fillHoles(fr, renderPose(rig, { G: pose.G, P: still }, opts), Math.max(2, A + 1));
       frames.push(fr);
     }
@@ -654,6 +729,12 @@
    */
   function bakeAll(rig, opts) {
     opts = opts || {};
+    const r = bakeAll0(rig, opts);
+    if (opts.flip) flipFrames(r);
+    r.facing = rig.view === 'side' ? ((rig.facing || 1) * (opts.flip ? -1 : 1) > 0 ? 'right' : 'left') : 'front';
+    return r;
+  }
+  function bakeAll0(rig, opts) {
     const keys = opts.actions || Object.keys(ACTIONS);
     const list = keys.map(k => bake(rig, k, opts));
     const pad = padOf(rig), fw = rig.w + pad * 2, fh = rig.h + pad * 2;
@@ -700,7 +781,7 @@
       }
     }));
     const meta = {
-      format: 'dotrig-sheet', version: 2, frameWidth: fw, frameHeight: fh, scale,
+      format: 'dotrig-sheet', version: 2, frameWidth: fw, frameHeight: fh, scale, facing: baked.facing,
       anchor: { x: baked.anchor.x * scale, y: baked.anchor.y * scale },
       actions: Object.fromEntries(baked.list.map((a, row) => [a.key, { row, frames: a.frames.length, frameMs: a.ms, loop: a.loop }]))
     };
@@ -836,6 +917,52 @@
     }
     return { w: W, h: H, px: out };
   }
+  /** 고품질 축소: 면적 평균(투명도 가중). 도트 격자가 없는 큰 그림용. 절반 넘게 비면 투명 */
+  function smoothDownscale(d, w, h, W, H) {
+    const out = new Uint8ClampedArray(W * H * 4), bx = w / W, by = h / H;
+    for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
+      const xs = X * bx, xe = xs + bx, ys = Y * by, ye = ys + by;
+      let r = 0, g = 0, b = 0, a = 0, area = 0;
+      for (let y = Math.floor(ys); y < Math.ceil(ye); y++) {
+        const wy = Math.min(ye, y + 1) - Math.max(ys, y); if (wy <= 0) continue;
+        for (let x = Math.floor(xs); x < Math.ceil(xe); x++) {
+          const wx = Math.min(xe, x + 1) - Math.max(xs, x); if (wx <= 0) continue;
+          const i = (y * w + x) * 4, al = d[i + 3] / 255, k = wx * wy;
+          r += d[i] * al * k; g += d[i + 1] * al * k; b += d[i + 2] * al * k; a += al * k; area += k;
+        }
+      }
+      if (!area || a / area < 0.4) continue;
+      const t = (Y * W + X) * 4; out[t] = r / a; out[t + 1] = g / a; out[t + 2] = b / a; out[t + 3] = 255;
+    }
+    return out;
+  }
+  /** 색 수 줄이기 (median cut). 가장 많이 쓰인 색들 위주로 n색 팔레트를 만들고 가장 가까운 색으로 바꿈 */
+  function reducePalette(px, n) {
+    const cols = [];
+    for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 16) cols.push([px[i], px[i + 1], px[i + 2]]);
+    if (!cols.length) return { px, colors: 0 };
+    let boxes = [cols];
+    while (boxes.length < n) {
+      let bi = -1, br = -1, bc = 0;
+      boxes.forEach((bx, i) => {
+        if (bx.length < 2) return;
+        for (let c = 0; c < 3; c++) { let lo = 255, hi = 0; for (const p of bx) { if (p[c] < lo) lo = p[c]; if (p[c] > hi) hi = p[c]; } const rng = (hi - lo) * Math.sqrt(bx.length); if (rng > br) { br = rng; bi = i; bc = c; } }
+      });
+      if (bi < 0 || br <= 0) break;
+      const bx = boxes[bi].sort((p, q) => p[bc] - q[bc]), m = bx.length >> 1;
+      boxes.splice(bi, 1, bx.slice(0, m), bx.slice(m));
+    }
+    const pal = boxes.map(bx => { const s = [0, 0, 0]; for (const p of bx) { s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; } return s.map(v => Math.round(v / bx.length)); });
+    const cache = new Map();
+    for (let i = 0; i < px.length; i += 4) {
+      if (px[i + 3] <= 16) { px[i + 3] = 0; continue; }
+      const key = px[i] << 16 | px[i + 1] << 8 | px[i + 2];
+      let c = cache.get(key);
+      if (!c) { let bd = 1e9; for (const p of pal) { const dd = (p[0] - px[i]) ** 2 + (p[1] - px[i + 1]) ** 2 + (p[2] - px[i + 2]) ** 2; if (dd < bd) { bd = dd; c = p; } } cache.set(key, c); }
+      px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2]; px[i + 3] = 255;
+    }
+    return { px, colors: pal.length };
+  }
   /** 블록마다 가장 많은 색으로 축소 (AI가 그린 '도트풍' 이미지용) */
   function downsample(d, w, h, outW, outH) {
     const out = new Uint8ClampedArray(outW * outH * 4), bx = w / outW, by = h / outH;
@@ -887,11 +1014,35 @@
   function prepareImage(d, w, h, opts) {
     opts = opts || {};
     let out, how, g = null, clean = false;
-    const s = detectScale(d, w, h), fit = n => { const k = n / Math.max(w, h); const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k)); return { w: W, h: H, px: downsample(d, w, h, W, H) }; };
-    if (opts.size) { out = fit(opts.size); how = `긴 쪽 ${opts.size}px로 줄였어요`; }
+    if (opts.pick) {
+      // 한 장에 여러 마리 → 왼쪽부터 pick번째만
+      const raw = new Uint8ClampedArray(d); removeBackground(raw, w, h, 40);
+      const ps = splitSheet(raw, w, h, { gap: Math.max(12, Math.round(w / 100)) });
+      if (opts.pick > ps.length) throw new Error(`그림에서 ${ps.length}마리만 찾았어요 (pick ${opts.pick})`);
+      const q = trim(ps[opts.pick - 1].px, ps[opts.pick - 1].w, ps[opts.pick - 1].h, 2);
+      const r = prepareImage(q.px, q.w, q.h, Object.assign({}, opts, { pick: 0, removeBackground: false }));
+      r.how = `${ps.length}마리 중 ${opts.pick}번째 · ` + r.how;
+      return r;
+    }
+    const s = detectScale(d, w, h);
+    let heightDone = false;
+    const smooth = n => {
+      // 원본에서 배경을 먼저 지우고 여백을 잘라, 펫 그림 자체를 목표 크기로 한 번에 줄임
+      let src = { w, h, px: new Uint8ClampedArray(d) };
+      if (opts.removeBackground !== false) removeBackground(src.px, w, h, 40);
+      src = trim(src.px, w, h, 0);
+      const k = opts.height ? opts.height / src.h : n / Math.max(src.w, src.h);
+      const W = Math.max(1, Math.round(src.w * k)), H = Math.max(1, Math.round(src.h * k));
+      const px = smoothDownscale(src.px, src.w, src.h, W, H); reducePalette(px, opts.maxColors || 32);
+      if (opts.height) heightDone = true;
+      return { w: W, h: H, px };
+    };
+    const fit = n => { const k = n / Math.max(w, h); const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k)); return { w: W, h: H, px: downsample(d, w, h, W, H) }; };
+    if (opts.size && s === 1 && Math.max(w, h) > 160 && !(g = detectGrid(d, w, h))) { out = smooth(opts.size); how = `긴 쪽 ${opts.size}px로 고품질 축소 · ${opts.maxColors || 32}색`; clean = true; g = null; }
+    else if (opts.size) { out = fit(opts.size); how = `긴 쪽 ${opts.size}px로 줄였어요`; g = null; }
     else if (s > 1) { out = { w: Math.floor(w / s), h: Math.floor(h / s) }; out.px = downsample(d, w, h, out.w, out.h); how = `${s}배로 키운 도트라 원래 크기로 줄였어요`; clean = true; }
-    else if (Math.max(w, h) > 160 && (g = detectGrid(d, w, h))) { out = gridDownsample(d, w, h, g); how = `그림 속 도트 한 칸(약 ${g.px.toFixed(1)}px)을 찾아 칸마다 한 픽셀로 다시 찍었어요`; }
-    else if (Math.max(w, h) > 160) { out = fit(64); how = '도트 칸을 못 찾아서 64px로 줄였어요'; }
+    else if (Math.max(w, h) > 160 && (g = detectGrid(d, w, h)) && !(opts.height && h / g.py < opts.height * 0.9) && g.px <= 24) { out = gridDownsample(d, w, h, g); how = `그림 속 도트 한 칸(약 ${g.px.toFixed(1)}px)을 찾아 칸마다 한 픽셀로 다시 찍었어요`; }
+    else if (Math.max(w, h) > 160) { g = null; out = smooth(64); how = `도트 칸이 없는 그림이라 고품질 축소 · ${opts.maxColors || 32}색${opts.height ? ` · 키 ${opts.height}px` : ''}`; clean = true; }
     else { out = { w, h, px: new Uint8ClampedArray(d) }; how = '원본 크기 그대로예요'; }
     if (!clean && (out.w !== w || out.h !== h) && opts.colorTolerance !== 0) quantize(out.px, opts.colorTolerance == null ? 24 : opts.colorTolerance);
     // 칸을 절반 크기로 잘못 찾았으면 결과가 다시 정수배 도트가 됨 → 한 번 더 줄임
@@ -900,13 +1051,19 @@
       if (s2 > 1) { const W = Math.floor(out.w / s2), H = Math.floor(out.h / s2); out = { w: W, h: H, px: downsample(out.px, out.w, out.h, W, H) }; how += ` (${s2}배로 한 번 더 정리)`; }
     }
     if (opts.removeBackground !== false) removeBackground(out.px, out.w, out.h, 40);
+    if (opts.maxColors && !clean) reducePalette(out.px, opts.maxColors);
     out = trim(out.px, out.w, out.h, 2);
     // 진화 단계별 크기: 그림 자체의 높이(여백 제외)를 opts.height px로 맞춤
-    if (opts.height && Math.abs(out.h - 4 - opts.height) > 0) {
+    if (opts.height && !heightDone && Math.abs(out.h - 4 - opts.height) > 0) {
       const k = opts.height / (out.h - 4), W = Math.max(1, Math.round((out.w - 4) * k));
       const inner = trim(out.px, out.w, out.h, 0), px = downsample(inner.px, inner.w, inner.h, W, opts.height);
       out = trim(px, W, opts.height, 2);
       how += ` → 키 ${opts.height}px로 맞춤`;
+    }
+    if (opts.flip) {
+      const f = new Uint8ClampedArray(out.px.length);
+      for (let y = 0; y < out.h; y++) for (let x = 0; x < out.w; x++) for (let c = 0; c < 4; c++) f[(y * out.w + out.w - 1 - x) * 4 + c] = out.px[(y * out.w + x) * 4 + c];
+      out.px = f; how += ' · 좌우 뒤집음';
     }
     return { w: out.w, h: out.h, px: out.px, how };
   }
@@ -983,18 +1140,60 @@
     let how;
     if (!pitches.length) {
       // 격자를 못 찾으면 가장 큰 마리를 64px로 맞추는 같은 비율로 모두 축소
-      const k = 64 / Math.max(...pieces.map(q => q.h));
-      how = '도트 칸을 못 찾아서 같은 비율로 줄였어요';
-      return pieces.map(q => { const W = Math.max(1, Math.round(q.w * k)), H = Math.max(1, Math.round(q.h * k)), px = downsample(q.px, q.w, q.h, W, H); if (opts.colorTolerance !== 0) quantize(px, opts.colorTolerance == null ? 24 : opts.colorTolerance); const t = trim(px, W, H, 2); return { w: t.w, h: t.h, px: t.px, how }; });
+      const ins = pieces.map(q => trim(q.px, q.w, q.h, 0));
+      const k = (opts.size || 64) / Math.max(...ins.map(q => q.h));
+      how = `도트 칸이 없는 그림이라 같은 비율로 고품질 축소 · ${opts.maxColors || 32}색`;
+      return ins.map(q => { const W = Math.max(1, Math.round(q.w * k)), H = Math.max(1, Math.round(q.h * k)), px = smoothDownscale(q.px, q.w, q.h, W, H); reducePalette(px, opts.maxColors || 32); const t = trim(px, W, H, 2); return { w: t.w, h: t.h, px: t.px, how }; });
     }
     const P = opts.pitch || Math.min(...pitches);
     return pieces.map((q, i) => {
       const g = detectGrid(q.px, q.w, q.h, { range: [P * 0.85, P * 1.15] }) || { px: P, py: P, ox: 0, oy: 0 };
       const r = gridDownsample(q.px, q.w, q.h, g);
       if (opts.colorTolerance !== 0) quantize(r.px, opts.colorTolerance == null ? 24 : opts.colorTolerance);
+      if (opts.maxColors) reducePalette(r.px, opts.maxColors);
       const t = trim(r.px, r.w, r.h, 2);
       return { w: t.w, h: t.h, px: t.px, how: `${i + 1}번: 도트 한 칸 약 ${g.px.toFixed(1)}px (공통 기준 ${P.toFixed(1)}px)` };
     });
+  }
+
+  /** 리그를 좌우로 뒤집음 (픽셀·부위·관절·보는 방향) */
+  function flipRig(rig) {
+    const { w, h } = rig, px = new Uint8ClampedArray(rig.px.length), mask = new Int16Array(rig.mask.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const s = y * w + x, t = y * w + (w - 1 - x);
+      mask[t] = rig.mask[s]; for (let c = 0; c < 4; c++) px[t * 4 + c] = rig.px[s * 4 + c];
+    }
+    rig.px = px; rig.mask = mask; rig.facing = -(rig.facing || 1);
+    for (const p of rig.parts) p.pivot = { x: w - p.pivot.x, y: p.pivot.y };
+    touch(rig);
+    return rig;
+  }
+  /** 프레임 묶음을 좌우로 뒤집음 (굽기 결과용) */
+  function flipFrames(baked) {
+    for (const a of baked.list) a.frames = a.frames.map(f => {
+      const d = new Uint8ClampedArray(f.data.length);
+      for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) {
+        const s = (y * f.width + x) * 4, t = (y * f.width + f.width - 1 - x) * 4;
+        d[t] = f.data[s]; d[t + 1] = f.data[s + 1]; d[t + 2] = f.data[s + 2]; d[t + 3] = f.data[s + 3];
+      }
+      return { width: f.width, height: f.height, data: d };
+    });
+    if (baked.anchor) baked.anchor = { x: baked.frameW - baked.anchor.x, y: baked.anchor.y };
+    return baked;
+  }
+  /**
+   * 옆모습 그림이 어느 쪽을 보는지 추측: 위쪽 1/3(머리·귀가 있는 곳)의 무게중심이 가운데보다 어느 쪽인지.
+   * 꼬리가 위로 솟은 그림에선 틀릴 수 있으니 경고용으로만 씀. 1 = 오른쪽, -1 = 왼쪽, 0 = 모름
+   */
+  function guessFacing(px, w, h) {
+    let x0 = w, x1 = -1, y0 = h, y1 = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3] > 16) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return 0;
+    let sx = 0, n = 0; const yl = y0 + (y1 - y0 + 1) / 3;
+    for (let y = y0; y < yl; y++) for (let x = x0; x <= x1; x++) if (px[(y * w + x) * 4 + 3] > 16) { sx += x; n++; }
+    if (!n) return 0;
+    const d = (sx / n - (x0 + x1) / 2) / (x1 - x0 + 1);
+    return d > 0.08 ? 1 : d < -0.08 ? -1 : 0;
   }
 
   /* ---------- 저장 / 불러오기 ---------- */
@@ -1009,7 +1208,7 @@
   };
   function serialize(rig) {
     return JSON.stringify({
-      format: 'dotrig', version: 2, w: rig.w, h: rig.h, template: rig.template, view: rig.view, facing: rig.facing, seq: rig._seq,
+      format: 'dotrig', version: 2, w: rig.w, h: rig.h, template: rig.template, view: rig.view, facing: rig.facing, seq: rig._seq, bake: rig.bake || undefined,
       parts: rig.parts, px: toB64(new Uint8Array(rig.px.buffer)), mask: toB64(new Uint8Array(rig.mask.buffer))
     });
   }
@@ -1018,15 +1217,15 @@
     if (o.format !== 'dotrig') throw new Error('dotrig 리그 파일이 아니에요');
     const rig = createRig(o.w, o.h, fromB64(o.px));
     const m = fromB64(o.mask); rig.mask = new Int16Array(m.buffer.slice(m.byteOffset, m.byteOffset + m.byteLength));
-    Object.assign(rig, { template: o.template, view: o.view, facing: o.facing || 1, parts: o.parts, _seq: o.seq || o.parts.length });
+    Object.assign(rig, { template: o.template, view: o.view, facing: o.facing || 1, parts: o.parts, _seq: o.seq || o.parts.length, bake: o.bake || null });
     touch(rig);
     return rig;
   }
 
   return {
-    version: '2.0.0', ROLES, COLORS, TEMPLATES, ACTIONS,
+    version: '2.7.0', ROLES, COLORS, TEMPLATES, ACTIONS, STYLES: ['whole', 'parts', 'float', 'hop', 'still'],
     createRig, addPart, removePart, touch, bboxes, contentBox, defaultPivot, refreshPivots, autoSplit,
     poseAt, renderPose, fillHoles, bake, bakeAll, sheet,
-    detectScale, detectGrid, gridDownsample, downsample, removeBackground, trim, quantize, prepareImage, splitSheet, prepareSheet, serialize, deserialize
+    detectScale, detectGrid, gridDownsample, downsample, removeBackground, trim, quantize, prepareImage, splitSheet, prepareSheet, smoothDownscale, reducePalette, flipRig, flipFrames, guessFacing, serialize, deserialize
   };
 });

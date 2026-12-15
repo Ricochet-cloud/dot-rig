@@ -24,7 +24,18 @@ examples/pet1/      예제 펫
 - **회전**: Scale2x ×3(8배) 후 샘플링하는 RotSprite 방식. 작은 팔다리(8px 미만)는 회전 대신 1px 이동.
 - **가져오기**: 정수배 도트 자동 축소, AI가 그린 도트풍 이미지는 실제 도트 칸을 찾아 다시 찍기, 비슷한 색 합치기, 테두리 배경 제거, 여백 자르기.
 - **숨쉬기**: 대기·잠은 부위를 움직이지 않고 발 기준으로 몸 전체를 살짝 늘였다 줄임 (틈 없음, 부위 안 나눈 펫도 됨).
-- **움직임 방식**: `style: 'whole'`(기본) = 걷기는 다리만 움직이고 몸은 발 기준으로 기우뚱, 신남은 쪼그림→늘어남→착지 납작. `'parts'` = 팔·날개를 크게 휘두름. 동작별로 `{ walk: 'parts' }`처럼 섞기 가능.
+- **움직임 종류** (`style`, 동작별로 섞기 가능: `{ default: 'float', sleep: 'still' }`)
+  - `whole`(기본): 숨쉬기 늘이기·누르기, 걷기 기우뚱, 신남 쪼그림→늘어남
+  - `float`: 위아래로 둥실 (나비·유령·구름 위 몬스터), 걸을 땐 앞으로 기울어 떠감
+  - `hop`: 통통 튀며 걷기·신남 (사람형·작은 몬스터)
+  - `still`: 몸은 그대로, 잠은 Zzz만 (로봇·탈것·할배)
+  - `parts`: 팔·날개를 크게 휘두름
+- **바닥 소품 고정** (`fixedBottom: N`): 그림 맨 아래 N줄(웅덩이·파도·금화·구름 받침)은 움직이지 않고 몸 위에 덮어 그림.
+- **잠 Zzz**: 잠 동작에 머리 위로 z z Z가 떠오름 (`zzz: false`로 끔).
+- **좌우 뒤집기**: 가져올 때 `flip`(왼쪽 보는 그림 → 오른쪽), 구울 때 `flip`(결과만). 옆모습인데 반대쪽을 보는 것 같으면 가져오기에서 경고. `sheet.json`에 `facing` 기록.
+- **큰 그림 바로 넣기**: 도트 격자가 없는 그림은 배경 지우고 → 여백 자르고 → 목표 키로 한 번에 면적 평균 축소 → 32색(`maxColors`). 여러 마리면 `pick: 2`로 하나만, 또는 `import_sheet`.
+- **WebP 저장** (기본): 무손실이라 색이 그대로, PNG 대비 1/10~1/20 크기. `format: 'png' | 'both'`.
+- **굽기 설정 기억**: 한 번 구운 설정(칸·동작·움직임·고정 줄·형식)이 리그 파일에 저장돼서 다음 굽기·폴더째 굽기에 그대로 쓰임.
 - **관절 자동 위치**: 머리·귀·꼬리·날개·아래 마디는 부모와 맞닿은 곳의 가운데(목, 꼬리 뿌리, 팔꿈치)에 잡힘.
 - **빈자리 메우기**: 부위가 움직여서 생긴 구멍(둘러싸인 빈칸)을 주변 색으로 채움.
 - **눈 감기**: `eye` 역할 부위는 대기에서 깜빡, 잠·쓰다듬기에서 감김 (주변 피부색으로 덮고 가로줄). 그림을 따로 안 그려도 됨.
@@ -75,7 +86,8 @@ Claude 데스크톱 앱 → 설정 → 개발자 → 설정 편집(`%APPDATA%\Cl
 | `dotrig_assign` | 사각형·색·씨앗·기존 부위 조건으로 픽셀을 부위에 넣기, 새 부위 만들기, `part: '-'`로 지우기(갇힌 배경) |
 | `dotrig_part` | 부위 이름·역할·부모·z·관절 바꾸기, 합치기, 지우기 |
 | `dotrig_preview` | 동작 프레임 그림으로 확인 |
-| `dotrig_bake` | `<이름>-sheet.png` / `-sheet.json` / `-preview.gif` 저장 |
+| `dotrig_bake` | `<이름>-sheet.webp`(또는 png) / `-sheet.json` / `-preview.gif` 저장, 설정 기억 |
+| `dotrig_bake_all` | 저장 폴더의 펫 전부(또는 고른 펫·접두어) 한 번에 굽기 |
 | `dotrig_list` | 펫 목록, 템플릿·역할·동작 |
 
 채팅 예: "Downloads에 있는 펫.png를 '불꽃여우_1'로 키 28px로 가져와서 네발로 나누고, 눈 떼고, 80×80 칸에 대기·걷기·신남·잠만 구워줘"
@@ -83,6 +95,21 @@ Claude 데스크톱 앱 → 설정 → 개발자 → 설정 편집(`%APPDATA%\Cl
 ### 확장 파일로 설치 (Store판 Claude 앱 등 설정 파일 위치가 헷갈릴 때)
 
 `dist/dot-rig.mcpb` 더블클릭 → 설치. 엔진을 고치면 다시 묶어야 함.
+
+## 명령줄 (cli.js)
+
+```powershell
+cd C:\My_Project_Pri\TOOLS\dot-rig\mcp
+node cli.js bake-all                         # pets 폴더 전부 (펫마다 기억한 설정)
+node cli.js bake-all D:\다른\폴더 --format webp
+node cli.js bake-all --prefix fox_ --cell 96x96
+node cli.js bake bee_2 --style float --actions idle,walk,happy,sleep
+node cli.js bake robot_2 --style-sleep still
+node cli.js bake droplet_3 --style float --fixed-bottom 18
+node cli.js import ..\src\fox-3.png fox_3 --template quadruped --height 81 --flip
+node cli.js import-sheet 진화3단.png 여우 --count 3
+node cli.js list
+```
 
 ## 다음 단계
 

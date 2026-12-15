@@ -1,12 +1,13 @@
 {
   "name": "dot-rig-mcp",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "DOT RIG MCP 서버 — 픽셀 펫 리깅·애니메이션",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
+    "@jsquash/webp": "^1.5.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "gifenc": "^1.0.3",
     "jpeg-js": "^0.4.4",
@@ -15,7 +16,8 @@
   },
   "type": "commonjs",
   "bin": {
-    "dot-rig-mcp": "server.js"
+    "dot-rig-mcp": "server.js",
+    "dot-rig": "cli.js"
   },
   "private": true
 }

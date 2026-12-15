@@ -9,55 +9,13 @@ const fs = require('fs');
 const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
 const { z } = require('zod');
-const { PNG } = require('pngjs');
-const jpeg = require('jpeg-js');
-const { GIFEncoder, quantize, applyPalette } = require('gifenc');
-const R = require('../engine/dotrig.js');
+const L = require('./lib.js');
+const { R, HOME, safeName, petDir, rigPath, readImage, pngBuffer, loadRig, saveRig, listPets, canvas, px, rect, bakeToFiles } = L;
 
-const HOME = path.resolve(process.env.DOTRIG_HOME || path.join(__dirname, '..', 'pets'));
-
-/* ---------- 파일 ---------- */
-function readImage(file) {
-  const buf = fs.readFileSync(file);
-  if (buf[0] === 0x89 && buf[1] === 0x50) { const p = PNG.sync.read(buf); return { w: p.width, h: p.height, data: new Uint8ClampedArray(p.data) }; }
-  if (buf[0] === 0xff && buf[1] === 0xd8) { const j = jpeg.decode(buf, { useTArray: true, formatAsRGBA: true }); return { w: j.width, h: j.height, data: new Uint8ClampedArray(j.data) }; }
-  throw new Error('PNG나 JPG 이미지만 읽을 수 있어요: ' + file);
-}
-function pngBuffer(img) {
-  const p = new PNG({ width: img.width, height: img.height });
-  p.data = Buffer.from(img.data.buffer, img.data.byteOffset, img.data.byteLength);
-  return PNG.sync.write(p);
-}
 const imageContent = img => ({ type: 'image', data: pngBuffer(img).toString('base64'), mimeType: 'image/png' });
 const text = t => ({ type: 'text', text: t });
-const safeName = n => String(n).trim().replace(/[\\/:*?"<>|]/g, '_');
-const petDir = name => path.join(HOME, safeName(name));
-const rigPath = name => path.join(petDir(name), safeName(name) + '.dotrig.json');
-function loadRig(name) {
-  const f = rigPath(name);
-  if (!fs.existsSync(f)) throw new Error(`"${name}" 리그가 없어요. 먼저 dotrig_import로 만들어 주세요. (찾은 위치: ${f})`);
-  const rig = R.deserialize(fs.readFileSync(f, 'utf8'));
-  rig.name = name;
-  return rig;
-}
-function saveRig(name, rig) {
-  fs.mkdirSync(petDir(name), { recursive: true });
-  fs.writeFileSync(rigPath(name), R.serialize(rig));
-}
-
 /* ---------- 그림 도구 ---------- */
 const DIG = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001', '111100111001111', '111100111101111', '111001001001001', '111101111101111', '111101111001111'];
-function canvas(w, h, bg) {
-  const d = new Uint8ClampedArray(w * h * 4);
-  for (let i = 0; i < w * h; i++) { d[i * 4] = bg[0]; d[i * 4 + 1] = bg[1]; d[i * 4 + 2] = bg[2]; d[i * 4 + 3] = 255; }
-  return { width: w, height: h, data: d };
-}
-function px(c, x, y, col, a) {
-  if (x < 0 || y < 0 || x >= c.width || y >= c.height) return;
-  const i = (y * c.width + x) * 4, t = a == null ? 1 : a;
-  c.data[i] = c.data[i] * (1 - t) + col[0] * t; c.data[i + 1] = c.data[i + 1] * (1 - t) + col[1] * t; c.data[i + 2] = c.data[i + 2] * (1 - t) + col[2] * t;
-}
-function rect(c, x, y, w, h, col, a) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) px(c, x + i, y + j, col, a); }
 function num(c, x, y, n, col, s) {
   String(n).split('').forEach((ch, k) => {
     const g = DIG[+ch]; for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) if (g[j * 3 + i] === '1') rect(c, x + (k * 4 + i) * s, y + j * s, s, s, col);
@@ -164,25 +122,6 @@ function floodSet(rig, sx, sy, tol) {
 }
 
 /* ---------- 굽기 결과물 ---------- */
-function writeGif(file, baked, scale, bg) {
-  const fw = baked.frameW * scale, fh = baked.frameH * scale, cols = 3, rows = Math.ceil(baked.list.length / cols);
-  const W = fw * cols, H = fh * rows, step = Math.min(...baked.list.map(a => a.ms)), total = Math.max(...baked.list.map(a => a.frames.length * a.ms)) * 2;
-  const enc = GIFEncoder();
-  for (let t = 0; t < total; t += step) {
-    const c = canvas(W, H, bg);
-    baked.list.forEach((a, i) => {
-      const fr = a.frames[Math.floor(t / a.ms) % a.frames.length], ox = (i % cols) * fw, oy = Math.floor(i / cols) * fh;
-      for (let y = 0; y < fr.height; y++) for (let x = 0; x < fr.width; x++) {
-        const s = (y * fr.width + x) * 4; if (!fr.data[s + 3]) continue;
-        rect(c, ox + x * scale, oy + y * scale, scale, scale, [fr.data[s], fr.data[s + 1], fr.data[s + 2]]);
-      }
-    });
-    const pal = quantize(c.data, 256), idx = applyPalette(c.data, pal);
-    enc.writeFrame(idx, W, H, { palette: pal, delay: step });
-  }
-  enc.finish();
-  fs.writeFileSync(file, Buffer.from(enc.bytes()));
-}
 function framesStrip(list, maxW) {
   const f0 = list[0].frames[0], n = Math.max(...list.map(a => a.frames.length));
   const s = Math.max(1, Math.min(4, Math.floor((maxW || 1000) / (f0.width * n))));
@@ -198,7 +137,14 @@ function framesStrip(list, maxW) {
 
 /* ---------- 서버 ---------- */
 const ROLE_ENUM = Object.keys(R.ROLES);
-const server = new McpServer({ name: 'dot-rig', version: '2.1.0' }, {
+/** 옆모습인데 그림이 반대쪽을 보는 것 같으면 경고 (뒤로 걷는 사고 방지) */
+function facingWarning(rig) {
+  if (rig.view !== 'side') return '';
+  const g = R.guessFacing(rig.px, rig.w, rig.h);
+  if (!g || g === rig.facing) return '';
+  return `\n⚠ 그림이 ${g > 0 ? '오른쪽' : '왼쪽'}을 보는 것 같은데 방향은 ${rig.facing > 0 ? '오른쪽' : '왼쪽'}으로 잡혀 있어요. 머리가 ${g > 0 ? '오른쪽' : '왼쪽'}에 있다면 ${g < 0 ? 'flip: true로 다시 가져오거나 ' : ''}facing을 맞춰 주세요. 안 그러면 뒤로 걸어요.`;
+}
+const server = new McpServer({ name: 'dot-rig', version: '2.7.0' }, {
   instructions:
     '픽셀 펫/캐릭터 그림을 부위로 나눠 뼈대로 잇고, 대기·걷기·신남·잠·먹기·쓰다듬기 동작 시트를 굽는 도구.\n' +
     '작업 순서: dotrig_import(그림 → 리그, 자동 나누기 / 진화 단계가 한 장에 나란히 있으면 dotrig_import_sheet) → dotrig_view(좌표 격자 그림 보기) → dotrig_assign(사각형 범위·색·씨앗 칠하기로 부위 고치기, 필요하면 여러 번) → ' +
@@ -208,7 +154,9 @@ const server = new McpServer({ name: 'dot-rig', version: '2.1.0' }, {
     '좌우 부위는 side L/R(옆모습이면 1번/2번), 네발 다리는 group front/back. 검은 외곽선은 fixOutline이 이웃 부위로 붙여 줌. ' +
     '눈(eye 역할, 머리나 몸통의 자식)을 따로 떼어 두면 대기에서 깜빡이고 잠·쓰다듬기에서 감김 — 슬라임처럼 부위가 하나뿐인 펫도 눈만은 떼어 줄 것.\n' +
     '진화 단계: 단계마다 이름을 따로(예: 여우_1, 여우_2) 만들고, import의 height로 키를 단계별로 다르게, bake의 cell로 칸 크기는 같게. ' +
-    '필요한 동작만 굽고 싶으면 bake의 actions (예: idle, walk, happy, sleep). 움직임 방식은 style: whole(기본, 통째로·틈 적음) / parts(부위를 크게).'
+    '필요한 동작만 굽고 싶으면 bake의 actions (예: idle, walk, happy, sleep). 움직임 종류 style: whole(기본) / float(떠 있는 몬스터: 나비·유령·구름) / hop(사람형·작은 몬스터) / still(로봇·탈것: 잠은 Zzz만) / parts. ' +
+    '바닥에 붙은 소품(웅덩이·파도·금화·구름 받침)이 있으면 fixedBottom으로 아래 줄 고정. 옆모습은 import 결과의 방향 경고를 꼭 확인(필요하면 flip). ' +
+    '굽기 설정은 리그에 기억되니, 펫마다 한 번 맞춰 두고 나중엔 dotrig_bake_all로 한꺼번에 다시 구우면 됨. 결과는 기본 webp.'
 });
 
 server.registerTool('dotrig_import', {
@@ -222,17 +170,21 @@ server.registerTool('dotrig_import', {
     size: z.number().int().min(16).max(192).optional().describe('긴 쪽 픽셀 수를 직접 정할 때(여백 포함 원본 기준). 진화 단계 크기 차이를 지키려면 비워 두거나 height를 쓸 것'),
     height: z.number().int().min(8).max(180).optional().describe('펫 그림 자체의 키(여백 제외, px). 진화 단계마다 다르게 주면 크기 차이가 확실해짐. 예: 1단 28, 2단 40, 3단 56'),
     removeBackground: z.boolean().optional().describe('테두리와 이어진 배경 지우기 (기본 true)'),
-    colorTolerance: z.number().int().min(0).max(120).optional().describe('비슷한 색 합치기 정도 (RGB 차이 합, 기본 24, 0이면 안 합침). 하이라이트가 사라지면 낮추고, 얼룩이 많으면 높임')
+    colorTolerance: z.number().int().min(0).max(120).optional().describe('비슷한 색 합치기 정도 (RGB 차이 합, 기본 24, 0이면 안 합침). 하이라이트가 사라지면 낮추고, 얼룩이 많으면 높임'),
+    maxColors: z.number().int().min(4).max(256).optional().describe('최대 색 수. 도트 격자가 없는 큰 그림은 자동으로 32색 고품질 축소'),
+    pick: z.number().int().min(1).max(12).optional().describe('한 장에 여러 마리가 있을 때 왼쪽부터 몇 번째만 가져올지 (빈 세로줄 기준으로 자름)'),
+    flip: z.boolean().optional().describe('좌우 뒤집기. 옆모습 그림이 왼쪽을 보고 있으면 true → 오른쪽 보기로 통일')
   }
 }, async a => {
-  const img = readImage(a.image);
-  const out = R.prepareImage(img.data, img.w, img.h, { size: a.size, height: a.height, removeBackground: a.removeBackground, colorTolerance: a.colorTolerance }), how = out.how;
+  const img = await readImage(a.image);
+  const out = R.prepareImage(img.data, img.w, img.h, { size: a.size, height: a.height, removeBackground: a.removeBackground, colorTolerance: a.colorTolerance, maxColors: a.maxColors, pick: a.pick, flip: a.flip }), how = out.how;
   const rig = R.createRig(out.w, out.h, out.px);
   R.autoSplit(rig, a.template, { facing: a.facing === 'left' ? -1 : 1 });
   rig.name = a.name;
   saveRig(a.name, rig);
+  const warn = facingWarning(rig);
   fs.copyFileSync(a.image, path.join(petDir(a.name), safeName(a.name) + '-source' + path.extname(a.image).toLowerCase()));
-  return { content: [text(`${how} → ${out.w}×${out.h}px. 저장: ${rigPath(a.name)}\n\n${summary(rig)}\n\n왼쪽은 원본, 오른쪽은 부위 색. 위·왼쪽 숫자는 10칸마다의 좌표.`), imageContent(viewImage(rig, 'both'))] };
+  return { content: [text(`${how} → ${out.w}×${out.h}px. 저장: ${rigPath(a.name)}${warn}\n\n${summary(rig)}\n\n왼쪽은 원본, 오른쪽은 부위 색. 위·왼쪽 숫자는 10칸마다의 좌표.`), imageContent(viewImage(rig, 'both'))] };
 });
 
 server.registerTool('dotrig_import_sheet', {
@@ -246,18 +198,22 @@ server.registerTool('dotrig_import_sheet', {
     facing: z.enum(['right', 'left']).optional(),
     cuts: z.array(z.number().int()).optional().describe('마리끼리 붙어 있을 때 원본 그림 기준 가로 자를 위치(px)'),
     removeBackground: z.boolean().optional(),
-    colorTolerance: z.number().int().min(0).max(120).optional().describe('비슷한 색 합치기 정도 (기본 24, 0이면 안 합침). 깔끔한 정수배 도트면 자동으로 안 합침')
+    colorTolerance: z.number().int().min(0).max(120).optional().describe('비슷한 색 합치기 정도 (기본 24, 0이면 안 합침). 깔끔한 정수배 도트면 자동으로 안 합침'),
+    maxColors: z.number().int().min(4).max(256).optional().describe('최대 색 수. 도트 격자가 없는 큰 그림은 자동으로 32색 고품질 축소'),
+    size: z.number().int().min(16).max(192).optional().describe('도트 격자가 없는 큰 그림일 때 가장 큰 마리의 키(px). 기본 64. 나머지는 같은 비율'),
+    flip: z.boolean().optional().describe('좌우 뒤집기 (왼쪽을 보는 그림을 오른쪽 보기로)')
   }
 }, async a => {
-  const img = readImage(a.image), n = a.count || 3;
-  const pieces = R.prepareSheet(img.data, img.w, img.h, { count: a.cuts ? undefined : n, cuts: a.cuts, removeBackground: a.removeBackground, colorTolerance: a.colorTolerance });
+  const img = await readImage(a.image), n = a.count || 3;
+  const pieces = R.prepareSheet(img.data, img.w, img.h, { count: a.cuts ? undefined : n, cuts: a.cuts, removeBackground: a.removeBackground, colorTolerance: a.colorTolerance, maxColors: a.maxColors, size: a.size });
   const tpls = a.templates && a.templates.length ? a.templates : ['free'];
   const content = [], lines = [];
   pieces.forEach((q, i) => {
     const nm = `${a.name}_${i + 1}`, rig = R.createRig(q.w, q.h, q.px);
+    if (a.flip) R.flipRig(rig);
     R.autoSplit(rig, tpls[Math.min(i, tpls.length - 1)], { facing: a.facing === 'left' ? -1 : 1 });
     rig.name = nm; saveRig(nm, rig);
-    lines.push(`${nm}: ${q.w - 4}×${q.h - 4}px · ${q.how}`);
+    lines.push(`${nm}: ${q.w - 4}×${q.h - 4}px · ${q.how}${a.flip ? ' · 좌우 뒤집음' : ''}${facingWarning(rig)}`);
     content.push(text(summary(rig)), imageContent(viewImage(rig, 'both', 560)));
   });
   fs.copyFileSync(a.image, path.join(petDir(`${a.name}_1`), safeName(a.name) + '-sheet-source' + path.extname(a.image).toLowerCase()));
@@ -358,12 +314,16 @@ server.registerTool('dotrig_part', {
   return { content: [text(summary(rig)), imageContent(viewImage(rig, 'parts'))] };
 });
 
+const STYLE_ONE = z.enum(['whole', 'parts', 'float', 'hop', 'still']);
 const bakeOpts = {
   amp: z.number().int().min(1).max(3).optional().describe('움직임 크기 배수 (기본 1)'),
   rot: z.enum(['clean', 'nearest']).optional().describe('회전 방식 (기본 clean=RotSprite)'),
   fill: z.boolean().optional().describe('움직여서 생긴 구멍 메우기 (기본 true)'),
-  style: z.union([z.enum(['whole', 'parts']), z.record(z.string(), z.enum(['whole', 'parts']))]).optional()
-    .describe("움직임 방식. whole(기본)=몸 전체를 늘이기·기울이기로 움직여 틈이 거의 없음(큰 몬스터 추천), parts=팔·날개 등 부위를 크게 휘두름. 동작별로 {\"walk\":\"parts\",\"happy\":\"whole\"}처럼도 가능")
+  style: z.union([STYLE_ONE, z.record(z.string(), STYLE_ONE)]).optional()
+    .describe("움직임 종류. whole(기본)=늘이기·기울이기, float=위아래로 둥실(떠 있는 몬스터), hop=통통 튀며 걷기(사람형·작은 몬스터), still=몸은 그대로(잠은 Zzz만, 로봇·탈것), parts=팔·날개를 크게. 동작별로 {\"default\":\"float\",\"sleep\":\"still\"}처럼 섞기 가능. 없는 조합(예: hop의 잠)은 whole"),
+  fixedBottom: z.number().int().min(0).max(64).optional().describe('그림 맨 아래 N줄은 움직이지 않음 (웅덩이·파도·금화 더미·구름 받침 같은 바닥 소품). 몸은 소품 위를 기준으로 움직임'),
+  flip: z.boolean().optional().describe('결과를 좌우로 뒤집기 (sheet.json의 facing도 바뀜)'),
+  zzz: z.boolean().optional().describe('잠 동작에 머리 위 z z Z 표시 (기본 true)')
 };
 
 server.registerTool('dotrig_preview', {
@@ -376,25 +336,44 @@ server.registerTool('dotrig_preview', {
   return { content: [text('줄 순서: ' + list.map(l => `${l.name}(${l.frames.length}프레임·${l.ms}ms)`).join(', ')), imageContent(framesStrip(list, 1100))] };
 });
 
+const sheetOpts = {
+  actions: z.array(z.enum(Object.keys(R.ACTIONS))).optional(),
+  scale: z.number().int().min(1).max(8).optional().describe('시트 확대 배율 (기본 1, 게임에서 CSS로 키울 거면 1)'),
+  cell: z.array(z.number().int().min(8).max(512)).length(2).optional().describe('[가로, 세로] 모든 프레임을 같은 크기 칸에 넣음(발 = 칸 바닥 가운데). 진화 단계끼리 같은 칸을 쓰면 편함. 안 들어가면 필요한 최소 크기를 알려 줌'),
+  footMargin: z.number().int().min(0).max(32).optional().describe('cell을 쓸 때 발 아래 남길 칸 수 (기본 2)'),
+  format: z.enum(['webp', 'png', 'both']).optional().describe('시트 이미지 형식 (기본 webp, 무손실이라 색 그대로 + PNG보다 훨씬 작음)'),
+  gif: z.boolean().optional().describe('미리보기 GIF도 만들기 (기본 true)'),
+  ...bakeOpts
+};
+const kb = n => n < 1024 ? n + 'B' : (n / 1024).toFixed(1) + 'KB';
+
 server.registerTool('dotrig_bake', {
   title: '시트 굽기',
-  description: '모든(또는 고른) 동작을 구워서 펫 폴더에 <이름>-sheet.png(동작마다 한 줄), <이름>-sheet.json(게임용 정보), <이름>-preview.gif를 저장.',
+  description: '동작을 구워서 펫 폴더에 <이름>-sheet.webp(또는 png, 동작마다 한 줄), <이름>-sheet.json(게임용 정보), <이름>-preview.gif를 저장. 이번 설정은 리그에 기억돼서 다음 굽기·폴더째 굽기에 그대로 쓰임(준 값만 바뀜).',
+  inputSchema: { name: z.string(), ...sheetOpts }
+}, async a => {
+  const { name, ...o } = a, r = await bakeToFiles(name, o);
+  return { content: [text(`저장했어요:\n${r.files.map((f, i) => `${f} (${kb(r.bytes[i])})`).join('\n')}\n\n기억한 설정: ${JSON.stringify(r.settings)}\n\n${JSON.stringify(r.sheet.meta)}`), imageContent(framesStrip(r.baked.list, 1100))] };
+});
+
+server.registerTool('dotrig_bake_all', {
+  title: '폴더째 굽기',
+  description: '저장 폴더의 펫(또는 names로 고른 펫)을 한 번에 구움. 펫마다 지난번 굽기 설정을 그대로 쓰고, 여기서 준 값만 모든 펫에 덮어씀(예: format만 webp로). 실패한 펫은 이유와 함께 알려 줌.',
   inputSchema: {
-    name: z.string(), actions: z.array(z.enum(Object.keys(R.ACTIONS))).optional(),
-    scale: z.number().int().min(1).max(8).optional().describe('시트 확대 배율 (기본 1, 게임에서 CSS로 키울 거면 1)'),
-    cell: z.array(z.number().int().min(8).max(512)).length(2).optional().describe('[가로, 세로] 모든 프레임을 같은 크기 칸에 넣음(발 = 칸 바닥 가운데). 진화 단계끼리 같은 칸을 쓰면 편함. 안 들어가면 필요한 최소 크기를 알려 줌'),
-    footMargin: z.number().int().min(0).max(32).optional().describe('cell을 쓸 때 발 아래 남길 칸 수 (기본 2)'),
-    ...bakeOpts
+    names: z.array(z.string()).optional().describe('굽을 펫 이름들. 비우면 전부'),
+    prefix: z.string().optional().describe('이 글자로 시작하는 펫만 (예: fox_ → fox_1, fox_2, fox_3)'),
+    ...sheetOpts
   }
 }, async a => {
-  const rig = loadRig(a.name), baked = R.bakeAll(rig, a), sh = R.sheet(baked, a.scale || 1);
-  sh.meta.size = { width: rig.w - 4, height: rig.h - 4 };
-  const dir = petDir(a.name), base = path.join(dir, safeName(a.name));
-  fs.writeFileSync(base + '-sheet.png', pngBuffer(sh));
-  fs.writeFileSync(base + '-sheet.json', JSON.stringify(Object.assign({ name: a.name }, sh.meta), null, 2));
-  const gs = Math.max(1, Math.min(4, Math.floor(300 / baked.frameH)));
-  writeGif(base + '-preview.gif', baked, gs, [244, 239, 230]);
-  return { content: [text(`저장했어요:\n${base}-sheet.png (${sh.width}×${sh.height})\n${base}-sheet.json\n${base}-preview.gif\n\n${JSON.stringify(sh.meta)}`), imageContent(framesStrip(baked.list, 1100))] };
+  const { names, prefix, ...o } = a;
+  let list = names && names.length ? names : listPets();
+  if (prefix) list = list.filter(n => n.startsWith(prefix));
+  const lines = []; let ok = 0, total = 0;
+  for (const n of list) {
+    try { const r = await bakeToFiles(n, o); ok++; const si = Math.max(0, r.files.findIndex(f => f.endsWith(r.sheet.meta.image))), sz = r.bytes[si]; total += sz; lines.push(`✓ ${n} — ${r.sheet.meta.frameWidth}×${r.sheet.meta.frameHeight} 칸, ${path.basename(r.files[si])} ${kb(sz)}`); }
+    catch (e) { lines.push(`✗ ${n} — ${e.message}`); }
+  }
+  return { content: [text(`${list.length}마리 중 ${ok}마리 구움 (시트 합계 ${kb(total)})\n${lines.join('\n')}`)] };
 });
 
 server.registerTool('dotrig_list', {
@@ -402,12 +381,12 @@ server.registerTool('dotrig_list', {
   description: '저장된 펫 리그 목록과 쓸 수 있는 템플릿·역할·동작을 보여 줌.',
   inputSchema: {}
 }, async () => {
-  const pets = fs.existsSync(HOME) ? fs.readdirSync(HOME).filter(n => fs.existsSync(rigPath(n))) : [];
+  const pets = listPets().map(n => { try { const b = loadRig(n).bake; return b ? `${n} (${b.style ? JSON.stringify(b.style) : 'whole'}${b.cell ? ' ' + b.cell.join('×') : ''})` : n; } catch (e) { return n; } });
   return { content: [text(
     `저장 폴더: ${HOME}\n펫: ${pets.length ? pets.join(', ') : '(없음)'}\n` +
     `템플릿: ${Object.entries(R.TEMPLATES).map(([k, t]) => `${k}(${t.name})`).join(', ')}\n` +
     `역할: ${Object.entries(R.ROLES).map(([k, n]) => `${k}(${n})`).join(', ')}\n` +
-    `동작: ${Object.entries(R.ACTIONS).map(([k, t]) => `${k}(${t.name})`).join(', ')}`)] };
+    `동작: ${Object.entries(R.ACTIONS).map(([k, t]) => `${k}(${t.name})`).join(', ')}\n움직임 종류: whole, parts, float(둥실), hop(통통), still(가만히·Zzz)`)] };
 });
 
 (async () => {

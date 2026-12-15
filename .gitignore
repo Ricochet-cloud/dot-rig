@@ -4,3 +4,4 @@ dist/
 # MCP로 만든 펫 결과물·테스트 그림 (로컬에만 둠)
 pets/
 test-in/
+src/
