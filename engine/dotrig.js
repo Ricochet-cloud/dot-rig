@@ -371,7 +371,7 @@
       name: '잠', frames: 4, ms: 380, fn(p, q, t, c) {
         switch (p.role) {
           case 'body': { const k = 0.5 - 0.5 * C(TAU * t); c.G.sy = 1 + 1.6 * c.breath * k; c.G.sx = 1 - 0.6 * c.breath * k; break; }
-          case 'head': if (c.side) q.r = c.f * (10 + 2 * S(TAU * t)); break;
+          case 'head': if (c.side && !c.whole) q.r = c.f * (10 + 2 * S(TAU * t)); break; // 고개 숙이기는 부위별(parts)에서만 — 통째로는 틈이 안 생기게 숨쉬기만
           case 'ear': q.r = c.sd * 10; break;
           case 'tail': q.r = c.f * 6; break;
           case 'eye': q.close = 1; break;
