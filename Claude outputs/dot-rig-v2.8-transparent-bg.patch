@@ -1,0 +1,22 @@
+diff --git a/engine/dotrig.js b/engine/dotrig.js
+index ad454c6..3af1254 100644
+--- a/engine/dotrig.js
++++ b/engine/dotrig.js
+@@ -985,11 +985,16 @@
+     return out;
+   }
+   /** 테두리에서 이어진 배경색 지우기 */
+-  function removeBackground(d, w, h, tol) {
++  function removeBackground(d, w, h, tol, opts) {
+     tol = tol == null ? 40 : tol;
+     const border = [];
+     for (let x = 0; x < w; x++) border.push(x, (h - 1) * w + x);
+     for (let y = 0; y < h; y++) border.push(y * w, y * w + w - 1);
++    // 이미 투명 배경인 그림(테두리 절반 이상이 투명)은 건드리지 않음 — 테두리에 닿은 외곽선·어두운 색이 지워지는 것 방지
++    if (!(opts && opts.force)) {
++      let clear = 0; for (const k of border) if (d[k * 4 + 3] < 16) clear++;
++      if (clear * 2 >= border.length) return d;
++    }
+     const cnt = new Map();
+     for (const k of border) { if (d[k * 4 + 3] < 16) continue; const key = (d[k * 4] >> 4) << 8 | (d[k * 4 + 1] >> 4) << 4 | (d[k * 4 + 2] >> 4); cnt.set(key, (cnt.get(key) || 0) + 1); }
+     if (!cnt.size) return d;
